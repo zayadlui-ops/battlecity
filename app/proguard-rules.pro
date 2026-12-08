@@ -1,0 +1,1 @@
+-keepclassmembers class ua.laptop360.battlecity.MainActivity$Bridge { @android.webkit.JavascriptInterface <methods>; }

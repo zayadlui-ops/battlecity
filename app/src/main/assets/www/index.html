@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Battle City UA</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #cv { display: block; position: fixed; left: 0; top: 0; touch-action: none; outline: none; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #ffd700; font: 700 28px Roboto, Arial, sans-serif; letter-spacing: 2px; }
+</style>
+</head>
+<body>
+<canvas id="cv" tabindex="0"></canvas>
+<div id="loading">BATTLE CITY UA…</div>
+<script src="js/loc_data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/game.js"></script>
+<script>
+  // Android WebView інколи віддає вікно з нульовою висотою до першого кадру — стартуємо після завантаження графіки
+  Art.load(function () { BCGame.start(); });
+</script>
+</body>
+</html>
