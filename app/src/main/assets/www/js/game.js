@@ -6,12 +6,28 @@ var GW = Sim.GW, GH = Sim.GH, FW = Sim.FW, FH = Sim.FH;
 var PC = ['#f7a830', '#46c85a', '#46bebe', '#debe8c'], PGROUP = [5, 6, 4, 3];
 var FONT = '"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif', MONO = 'Consolas,"Roboto Mono","Courier New",monospace';
 var A = root.BC.Android;
+// тексти для дотику/геймпада (без клавіатурних підказок)
+(function () {
+  var o = {
+    h1: ['Керування', 'Controls'],
+    h1d: ['Рух: торкніться лівої половини екрана й ведіть пальцем (віртуальний стік) або хрестовина/стік геймпада. Вогонь — велика кнопка праворуч (A/Cross або правий тригер). Міна — менша кнопка (X/Square). Пауза — кнопка вгорі праворуч (Start).',
+          'Move: touch the left half of the screen and drag (virtual stick) or use the gamepad D-pad/stick. Fire: the big button on the right (A/Cross or right trigger). Mine: the smaller button (X/Square). Pause: the button at the top right (Start).'],
+    g_pause_h: ['', ''],
+    g_cont: ['Торкніться екрана — далі', 'Tap the screen to continue'],
+    g_exit: ['Торкніться екрана — у меню', 'Tap the screen — back to menu'],
+    bd11: ['+3 міни (до 5). Кнопка міни — менша кругла кнопка праворуч (X/Square на геймпаді).', '+3 mines (max 5). The mine button is the smaller round button on the right (X/Square on a gamepad).'],
+    s_full_d: ['Гра на весь екран.', 'Plays full screen.'],
+    s_touch_d: ['Прозорий віртуальний геймпад для сенсорних екранів і планшетів.', 'A translucent virtual gamepad for touch screens and tablets.'],
+    hist_none: ['Історичну довідку для цього періоду буде додано після перевірки джерел.', 'The historical note for this period will be added after the sources are verified.']
+  };
+  for (var k in o) root.LOC_DATA[k] = o[k];
+})();
 
 // ------------------------------------------------------------------ полотно
 var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 var cw = 0, ch = 0, dpr = 1;
 function resize() {
-  dpr = Math.min(3, root.devicePixelRatio || 1);
+  dpr = Math.min(2, root.devicePixelRatio || 1);
   cw = root.innerWidth; ch = root.innerHeight;
   cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
   cv.width = Math.floor(cw * dpr); cv.height = Math.floor(ch * dpr);
@@ -68,38 +84,33 @@ function contains(r, x, y) { return x >= r.x && y >= r.y && x < r.x + r.w && y <
 function R(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
 function devName(d) { return L.T('dev' + d); }
 
-// ------------------------------------------------------------------ меню
-function mkItem(text, val, hint, act, spin) { return { text: text, val: val, hint: hint, act: act, spin: spin }; }
+// ------------------------------------------------------------------ меню (адаптивне, для дотику)
+var navActive = false, pressedRow = -1, helpScroll = 0, helpMax = 0;
+var backRect = null, supportRect = null, tabRects = [], iconRects = {};
+function mkItem(text, val, hint, act, spin) { return { text: text, val: val, hint: hint, act: act, spin: spin, arrows: false }; }
 function buildItems() {
-  var l = [], i;
+  var l = [], c;
   if (scr === 'menu') {
-    l.push(mkItem(L.T('m0'), '◄ ' + L.T('level') + ' ' + selLevel + ' ►', L.T('m0d') + '  ' + L.F('unlocked', Settings.maxLevel), function () { startGame(0); }, function (d) { selLevel = Math.max(1, Math.min(Settings.maxLevel, selLevel + d)); buildItems(); }));
-    l.push(mkItem(L.T('m1s'), '', L.T('m1d'), function () { startGame(1); }, null));
-    l.push(mkItem(L.T('m2'), '', L.T('m2d') + '  ' + L.F('best', Settings.best[2]), function () { startGame(2); }, null));
-    l.push(mkItem(L.T('m3'), '', L.T('m3d') + '  ' + L.F('best', Settings.best[3]), function () { startGame(3); }, null));
-    l.push(mkItem(L.T('players'), '◄ ' + Settings.players + ' ►', L.T('need2'), null, function (d) { Settings.players = Math.max(1, Math.min(4, Settings.players + d)); Settings.save(); buildItems(); }));
+    c = mkItem(L.T('m0'), L.T('level') + ' ' + selLevel, '', function () { startGame(0); }, function (d) { selLevel = Math.max(1, Math.min(Settings.maxLevel, selLevel + d)); buildItems(); });
+    c.arrows = true; l.push(c);
+    l.push(mkItem(L.T('m1s'), '', '', function () { startGame(1); }, null));
+    l.push(mkItem(L.T('m2'), '', '', function () { startGame(2); }, null));
+    l.push(mkItem(L.T('m3'), '', '', function () { startGame(3); }, null));
+    c = mkItem(L.T('players'), String(Settings.players), '', null, function (d) {   // кожне торкання: 1 → 2 → 3 → 4 → 1
+      Settings.players = d > 0 ? (Settings.players % 4) + 1 : ((Settings.players + 2) % 4) + 1; Settings.save(); buildItems();
+    });
+    c.badge = true; l.push(c);
     l.push(mkItem(L.T('nav_set'), '', '', function () { scr = 'settings'; sel = 0; buildItems(); }, null));
-    l.push(mkItem(L.T('nav_help'), '', '', function () { scr = 'help'; sel = 0; helpPage = 0; buildItems(); }, null));
-    l.push(mkItem('♥ ' + L.T('menu_support'), '', L.T('menu_support_d'), function () { openUrl('https://linktr.ee/Laptop360'); }, null));
-    l.push(mkItem(L.T('t_exit'), '', L.T('menu_exit_d'), function () { exitApp(); }, null));
+    l.push(mkItem(L.T('t_exit'), '', '', function () { exitApp(); }, null));
   } else if (scr === 'settings') {
-    l.push(mkItem(L.T('set_lang'), '◄ ' + L.T('lang_name') + ' ►', '', null, function () { L.set(!L.ua); Settings.save(); }));
-    l.push(mkItem(L.T('set_mode'), '◄ ' + (Settings.advanced ? L.T('mode_adv') : L.T('mode_classic')) + ' ►', L.T('s_style_d'), null, function () { Settings.advanced = !Settings.advanced; Settings.save(); buildItems(); }));
-    l.push(mkItem(L.T('s_diff'), '◄ ' + L.T('d' + Settings.diff) + ' ►', L.T('s_diff_d'), null, function (d) { Settings.diff = (Settings.diff + d + 3) % 3; Settings.save(); buildItems(); }));
-    l.push(mkItem(L.T('s_snd'), '◄ ' + (Settings.sound ? L.T('on') : L.T('off')) + ' ►', L.T('s_snd_d'), null, function () { Settings.sound = !Settings.sound; Settings.save(); buildItems(); }));
-    for (i = 0; i < 4; i++) (function (slot) {
-      l.push(mkItem(L.F('pl', slot + 1), '◄ ' + devName(Settings.input[slot]) + ' ►', L.T('s_in_d'), null, function (d) {
-        var nv = (Settings.input[slot] + d + 6) % 6;
-        for (var o = 0; o < 4; o++) if (o !== slot && Settings.input[o] === nv) { Settings.input[o] = Settings.input[slot]; break; }
-        Settings.input[slot] = nv; Settings.save(); buildItems();
-      }));
-    })(i);
-    l.push(mkItem(L.T('set_night'), '◄ ' + (Settings.night ? L.T('on') : L.T('off')) + ' ►', L.T('s_night_d'), null, function () { Settings.night = !Settings.night; Settings.save(); buildItems(); }));
-    if (!A) l.push(mkItem(L.T('set_full'), '◄ ' + (document.fullscreenElement ? L.T('on') : L.T('off')) + ' ►', L.T('s_full_d'), null, function () { toggleFull(); setTimeout(buildItems, 300); }));
-    l.push(mkItem(L.T('set_touch'), '◄ ' + (Settings.touchUi ? L.T('on') : L.T('off')) + ' ►', L.T('s_touch_d'), null, function () { Settings.touchUi = !Settings.touchUi; Settings.save(); buildItems(); }));
-    l.push(mkItem(L.T('back'), '', '', function () { scr = 'menu'; sel = 0; buildItems(); }, null));
-  } else if (scr === 'help') {
-    l.push(mkItem(L.T('back'), '', '', function () { scr = 'menu'; sel = 0; buildItems(); }, null));
+    l.push(mkItem(L.T('set_lang'), L.T('lang_name'), '', null, function () { L.set(!L.ua); Settings.save(); }));
+    l.push(mkItem(L.T('set_mode'), Settings.advanced ? L.T('mode_adv') : L.T('mode_classic'), '', null, function () { Settings.advanced = !Settings.advanced; Settings.save(); buildItems(); }));
+    l.push(mkItem(L.T('s_diff'), L.T('d' + Settings.diff), '', null, function (d) { Settings.diff = (Settings.diff + d + 3) % 3; Settings.save(); buildItems(); }));
+    l.push(mkItem(L.T('s_snd'), Settings.sound ? L.T('on') : L.T('off'), '', null, function () { Settings.sound = !Settings.sound; Settings.save(); buildItems(); }));
+    l.push(mkItem(L.T('set_night'), Settings.night ? L.T('on') : L.T('off'), '', null, function () { Settings.night = !Settings.night; Settings.save(); buildItems(); }));
+    l.push(mkItem(L.T('set_touch'), Settings.touchUi ? L.T('on') : L.T('off'), '', null, function () { Settings.touchUi = !Settings.touchUi; Settings.save(); buildItems(); }));
+    if (!A) l.push(mkItem(L.T('set_full'), document.fullscreenElement ? L.T('on') : L.T('off'), '', null, function () { toggleFull(); setTimeout(buildItems, 300); }));
+    l.push(mkItem(L.T('nav_help'), '›', '', function () { scr = 'help'; helpPage = 0; helpScroll = 0; buildItems(); }, null));
   }
   items = l;
   if (sel >= items.length) sel = items.length - 1;
@@ -115,7 +126,7 @@ function toggleFull() {
   } catch (e) {}
 }
 function menuMove(d) {
-  if (scr === 'help') { helpPage = (helpPage + (d > 0 ? 1 : -1) + 2) % 2; Sfx.play('brick'); return; }
+  if (scr === 'help') { helpPage = (helpPage + (d > 0 ? 1 : -1) + 2) % 2; helpScroll = 0; Sfx.play('brick'); return; }
   if (!items.length) return;
   sel = (sel + d + items.length) % items.length; Sfx.play('brick');
 }
@@ -129,7 +140,9 @@ function menuActivate() {
   if (m.act) { Sfx.play('bonus'); m.act(); } else if (m.spin) { m.spin(1); Sfx.play('steel'); }
 }
 function menuBack() {
-  if (scr === 'menu') { exitApp(); } else { scr = 'menu'; sel = 0; buildItems(); }
+  if (scr === 'help') { scr = 'settings'; sel = 0; buildItems(); }
+  else if (scr === 'settings') { scr = 'menu'; sel = 0; buildItems(); }
+  else exitApp();
 }
 
 // ------------------------------------------------------------------ старт / вихід з гри
@@ -167,6 +180,7 @@ root.addEventListener('keydown', function (e) {
   Sfx.init(); Sfx.resume();
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].indexOf(k) >= 0) e.preventDefault();
   if (scr !== 'game') {
+    navActive = true;
     switch (k) {
       case 'ArrowUp': case 'KeyW': menuMove(-1); break;
       case 'ArrowDown': case 'KeyS': menuMove(1); break;
@@ -210,6 +224,7 @@ function padNav(now) {
   for (var p = 0; p < n; p++) {
     var c = Pads.read(p), pv = padPrev[p] || (padPrev[p] = { dir: -1, confirm: false, sb: false });
     var skip = now - lastKeyMs < 220;   // у Android кнопки геймпада дублюються як клавіші
+    if (c.dir !== pv.dir || c.confirm !== pv.confirm) navActive = true;
     if (c.dir !== pv.dir) {
       if (!skip) {
         if (scr === 'game') { if (c.dir === 0) pauseMove(-1); else if (c.dir === 2) pauseMove(1); }
@@ -229,22 +244,31 @@ function padNav(now) {
 }
 
 // ------------------------------------------------------------------ введення: дотики / миша (Pointer Events — мультитач)
+var stick = null;   // плаваючий віртуальний стік: { id, ox, oy }
 function ptrPos(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-function touchRects() {   // 0 вгору, 1 вправо, 2 вниз, 3 вліво, 4 вогонь, 5 міна, 6 пауза
-  var u = Math.max(46, Math.min(cw, ch) * 0.115), cx = u * 1.7, cy = ch - u * 1.7, r = [];
-  r.push(R(cx - u / 2, cy - u * 1.5, u, u)); r.push(R(cx + u / 2, cy - u / 2, u, u)); r.push(R(cx - u / 2, cy + u / 2, u, u)); r.push(R(cx - u * 1.5, cy - u / 2, u, u));
-  r.push(R(cw - u * 2.4, ch - u * 2.6, u * 1.7, u * 1.7)); r.push(R(cw - u * 3.7, ch - u * 1.5, u * 1.1, u * 1.1)); r.push(R(cw - u * 1.1, u * 0.2, u * 0.9, u * 0.9));
-  return r;
+function touchLayout() {   // великі кнопки з відступами: стік зліва, вогонь і міна справа, пауза вгорі
+  var m = Math.min(cw, ch), pad = Math.max(14, m * 0.04), fire = Math.max(104, m * 0.30), mine = fire * 0.62, Rs = Math.max(76, m * 0.21), ps = Math.max(48, m * 0.12);
+  var fcx = cw - pad - fire / 2, fcy = ch - pad - fire / 2;
+  return {
+    fire: { x: fcx, y: fcy, r: fire / 2 },
+    mine: { x: fcx - fire / 2 - mine * 0.75, y: fcy - fire * 0.22, r: mine / 2 },
+    pause: { x: cw - pad - ps / 2, y: pad + ps / 2, r: ps / 2 },
+    stick: { x: pad + Rs * 1.15, y: ch - pad - Rs * 1.15, r: Rs }
+  };
 }
+function inC(c, x, y, k) { var dx = x - c.x, dy = y - c.y, r = c.r * (k || 1); return dx * dx + dy * dy <= r * r; }
 function touchCtl() {
   var c = newCtl();
   if (!Settings.touchUi) return c;
-  var r = touchRects();
+  var t = touchLayout();
   for (var id in ptrs) {
     var p = ptrs[id];
-    for (var d = 0; d < 4; d++) if (contains(r[d], p.x, p.y)) c.dir = d;
-    if (contains(r[4], p.x, p.y)) c.fire = true;
-    if (contains(r[5], p.x, p.y)) c.alt = true;
+    if (inC(t.fire, p.x, p.y, 1.12)) c.fire = true;
+    if (inC(t.mine, p.x, p.y, 1.12)) c.alt = true;
+  }
+  if (stick && ptrs[stick.id]) {
+    var q = ptrs[stick.id], dx = q.x - stick.ox, dy = q.y - stick.oy, dz = t.stick.r * 0.26;
+    if (dx * dx + dy * dy > dz * dz) c.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
   }
   return c;
 }
@@ -252,29 +276,64 @@ function tapGame(x, y) {
   if (!sim) return;
   if (paused) { for (var i = 0; i < 2; i++) if (contains(pauseRects[i], x, y)) { pauseSel = i; pauseActivate(); return; } return; }
   if (sim.state === 2 || sim.state === 3 || sim.state === 4 || sim.state === 6) { confirmEdge = true; return; }
-  if (Settings.touchUi && sim.state === 1 && contains(touchRects()[6], x, y)) setPaused(true);
+  if (Settings.touchUi && sim.state === 1 && inC(touchLayout().pause, x, y, 1.25)) setPaused(true);
 }
+function rowAt(x, y) { for (var i = 0; i < itemRects.length; i++) if (contains(itemRects[i], x, y)) return i; return -1; }
 function tapMenu(x, y) {
-  if (scr === 'help') { menuBack(); return; }
-  for (var i = 0; i < itemRects.length && i < items.length; i++) if (contains(itemRects[i], x, y)) { sel = i; menuActivate(); return; }
+  var i;
+  if (backRect && contains(backRect, x, y)) { menuBack(); return; }
+  if (scr === 'help') {
+    for (i = 0; i < tabRects.length; i++) if (contains(tabRects[i], x, y)) { helpPage = i; helpScroll = 0; Sfx.play('brick'); return; }
+    if (helpPage === 1) for (var n in iconRects) if (contains(iconRects[n], x, y)) { helpSel = n - 1; Sfx.play('steel'); return; }
+    return;
+  }
+  if (supportRect && contains(supportRect, x, y)) { Sfx.play('bonus'); openUrl('https://linktr.ee/Laptop360'); return; }
+  i = rowAt(x, y);
+  if (i < 0 || i >= items.length) return;
+  sel = i;
+  var it = items[i], r = itemRects[i];
+  if (it.arrows && it.spin) {   // кампанія: стрілки рівня праворуч, решта — старт
+    if (x > r.x + r.w * 0.40 && x < r.x + r.w * 0.60) { menuSpin(-1); return; }
+    if (x > r.x + r.w * 0.80) { menuSpin(1); return; }
+  }
+  menuActivate();
 }
 cv.addEventListener('pointerdown', function (e) {
   Sfx.init(); Sfx.resume();
-  var p = ptrPos(e); ptrs[e.pointerId] = p;
+  var p = ptrPos(e); p.sx = p.x; p.sy = p.y; p.dragging = false; ptrs[e.pointerId] = p;
   try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+  navActive = false;
   if (e.button === 2) { if (scr === 'game') { if (sim && !paused && sim.state === 1) setPaused(true); } else menuBack(); return; }
-  if (scr === 'game') tapGame(p.x, p.y); else tapMenu(p.x, p.y);
+  if (scr === 'game') {
+    if (Settings.touchUi && sim && sim.state === 1 && !paused && !stick) {
+      var t = touchLayout();
+      if (p.x < cw * 0.5 && p.y > ch * 0.16 && !inC(t.pause, p.x, p.y, 1.3) && !inC(t.mine, p.x, p.y, 1.25)) stick = { id: e.pointerId, ox: p.x, oy: p.y };
+    }
+    tapGame(p.x, p.y);
+  } else pressedRow = rowAt(p.x, p.y);
 });
 cv.addEventListener('pointermove', function (e) {
-  var p = ptrPos(e);
-  if (ptrs[e.pointerId]) ptrs[e.pointerId] = p;
+  var p = ptrPos(e), old = ptrs[e.pointerId];
+  if (old) {
+    var dy = p.y - old.y; p.sx = old.sx; p.sy = old.sy; p.dragging = old.dragging;
+    if (scr === 'help') {
+      if (!p.dragging && Math.abs(p.y - p.sy) > 10) p.dragging = true;
+      if (p.dragging) helpScroll = Math.max(0, Math.min(helpMax, helpScroll - dy));
+    }
+    ptrs[e.pointerId] = p;
+  }
   if (scr === 'game') { if (paused) for (var i = 0; i < 2; i++) if (contains(pauseRects[i], p.x, p.y)) pauseSel = i; return; }
-  if (scr === 'help') return;
-  for (var j = 0; j < itemRects.length; j++) if (contains(itemRects[j], p.x, p.y)) sel = j;
+  if (e.pointerType === 'mouse' && scr !== 'help') { var r = rowAt(p.x, p.y); if (r >= 0 && r !== sel) { sel = r; navActive = true; } }
 });
-function endPtr(e) { delete ptrs[e.pointerId]; }
+function endPtr(e) {
+  var p = ptrs[e.pointerId]; delete ptrs[e.pointerId];
+  if (stick && stick.id === e.pointerId) stick = null;
+  if (scr !== 'game' && p && !p.dragging && e.type === 'pointerup') { var q = ptrPos(e); tapMenu(q.x, q.y); }
+  pressedRow = -1;
+}
 cv.addEventListener('pointerup', endPtr); cv.addEventListener('pointercancel', endPtr);
 cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+cv.addEventListener('wheel', function (e) { if (scr === 'help') { helpScroll = Math.max(0, Math.min(helpMax, helpScroll + e.deltaY)); e.preventDefault(); } }, { passive: false });
 
 // ------------------------------------------------------------------ цикл
 var acc = 0, lastT = performance.now();
@@ -284,9 +343,11 @@ function step() {
   Pads.poll();
   for (i = 0; i < ctls.length; i++) {
     if (sim.P[i].bot) { ctls[i] = newCtl(); continue; }
-    var dev = sim.P[i].dev, c = dev < 2 ? readKb(dev) : Pads.read(dev - 2);
-    if (humans === 1) { for (p = 0; p < Pads.count(); p++) c = mergeCtl(c, Pads.read(p)); }
-    else if (dev < 2 && !padTaken(i)) c = mergeCtl(c, Pads.read(i));
+    var c = newCtl();
+    if (i === 0) c = mergeCtl(c, readKb(0));                          // клавіатура (для браузера/ТВ-пульта)
+    if (i === 1 || (i === 0 && humans === 1)) c = mergeCtl(c, readKb(1));
+    if (humans === 1) { for (p = 0; p < Pads.count(); p++) c = mergeCtl(c, Pads.read(p)); }   // один гравець: керує будь-який геймпад
+    else if (i < Pads.count()) c = mergeCtl(c, Pads.read(i));          // кілька гравців: геймпад №N — гравець №N
     if (Settings.touchUi && i === 0) c = mergeCtl(c, touchCtl());
     ctls[i] = c; anyStart = anyStart || c.start; anyConf = anyConf || c.confirm;
   }
@@ -320,75 +381,155 @@ function frame(now) {
 }
 
 // ------------------------------------------------------------------ малювання: меню на макеті
+var lastSig = '';
+function uiSig() {
+  var t = scr + '|' + sel + '|' + navActive + '|' + pressedRow + '|' + helpPage + '|' + helpSel + '|' + Math.round(helpScroll) + '|' + cw + 'x' + ch + 'x' + dpr + '|' + L.ua + '|' + noticeT;
+  for (var i = 0; i < items.length; i++) t += '|' + items[i].text + items[i].val;
+  return t;
+}
 function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
-  if (scr === 'game' && sim) renderGame(); else drawMenuScreen();
+  if (scr === 'game' && sim) { lastSig = ''; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch); renderGame(); return; }
+  var sg = uiSig();
+  if (sg === lastSig) return;   // меню статичне: не перемальовуємо зайвий раз
+  lastSig = sg;
+  drawMenuScreen();
+}
+
+var bgCache = null, bgKey = '';
+function menuBackground() {   // цегляна стіна на весь екран (малюється один раз для поточного розміру)
+  var key = cw + 'x' + ch + 'x' + dpr;
+  if (bgCache && bgKey === key) return bgCache;
+  var c = mk(Math.max(1, Math.ceil(cw * dpr)), Math.max(1, Math.ceil(ch * dpr))), x = c.getContext('2d'), w = Art.img.wall;
+  x.scale(dpr, dpr);
+  if (w && w.width > 8) {
+    var tile = Math.max(110, ch * 0.34);
+    x.imageSmoothingEnabled = true;
+    for (var ty = 0; ty < ch; ty += tile) for (var tx = 0; tx < cw; tx += tile) x.drawImage(w, tx, ty, tile + 1, tile + 1);
+  } else { x.fillStyle = '#0a1838'; x.fillRect(0, 0, cw, ch); }
+  var g = x.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.35, cw / 2, ch / 2, Math.max(cw, ch) * 0.8);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.65)');
+  x.fillStyle = g; x.fillRect(0, 0, cw, ch);
+  bgCache = c; bgKey = key;
+  return c;
+}
+function pill(r, on, pressed, accent) {
+  var g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+  g.addColorStop(0, pressed ? '#2c4f94' : (on ? '#262c16' : '#18305c')); g.addColorStop(1, pressed ? '#16346e' : (on ? '#10140a' : '#0a1838'));
+  rrect(r.x, r.y, r.w, r.h, Math.min(16, r.h * 0.24));
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = on ? '#ffd700' : (accent || '#4e80cd'); ctx.lineWidth = on ? 4 : 3; ctx.stroke();
 }
 function drawMenuScreen() {
-  var sm = Math.min(cw / MW, ch / MH), ox = (cw - MW * sm) / 2, oy = (ch - MH * sm) / 2;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.drawImage(menuBackground(), 0, 0, cw, ch);
+  itemRects = []; supportRect = null; backRect = null; tabRects = []; iconRects = {};
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  if (Art.img.menu) ctx.drawImage(Art.img.menu, ox, oy, MW * sm, MH * sm);
-  var yel = '#ffd700', wh = '#f4f6fc', mu = '#96aad2';
-  if (scr === 'help') { drawHelp(ox, oy, sm); return; }
-  var n = items.length, st = scr === 'settings';
-  var pitch = st ? 38 : 56, bh = st ? 32 : 48, y0 = st ? 366 : 358, fpx = (st ? 20 : 27) * sm;
-  itemRects = [];
-  for (var i = 0; i < n; i++) {
-    var m = items[i], rx = ox + 432 * sm, ry = oy + (y0 + i * pitch) * sm, rw = 586 * sm, rh = bh * sm, on = i === sel;
-    itemRects.push(R(rx, ry, rw, rh));
-    if (on) { ctx.save(); rrect(rx - 6 * sm, ry - 6 * sm, rw + 12 * sm, rh + 12 * sm, 14 * sm); ctx.strokeStyle = 'rgba(255,200,0,0.28)'; ctx.lineWidth = 8 * sm; ctx.stroke(); ctx.restore(); }
-    var g = ctx.createLinearGradient(0, ry, 0, ry + rh);
-    g.addColorStop(0, on ? '#222816' : '#18305c'); g.addColorStop(1, on ? '#0e120a' : '#0a1838');
-    rrect(rx, ry, rw, rh, 10 * sm); ctx.fillStyle = g; ctx.fill();
-    ctx.strokeStyle = on ? yel : '#4e80cd'; ctx.lineWidth = (on ? 4 : 3) * sm; ctx.stroke();
-    var c = on ? yel : wh;
-    if (m.val.length) {
-      txt(m.text, rx + 40 * sm, ry + rh / 2, fpx, c, { bold: true, base: 'middle' });
-      txt(m.val, rx + rw - 30 * sm, ry + rh / 2, fpx, on ? yel : mu, { bold: true, base: 'middle', align: 'right' });
-    } else txt(m.text, rx + rw / 2, ry + rh / 2, fpx, c, { bold: true, base: 'middle', align: 'center' });
-    if (on) {
-      var ax = rx + 18 * sm, ay = ry + rh / 2, aw = 14 * sm;
-      ctx.fillStyle = yel; ctx.beginPath(); ctx.moveTo(ax, ay - aw); ctx.lineTo(ax + aw * 1.2, ay); ctx.lineTo(ax, ay + aw); ctx.closePath(); ctx.fill();
+  if (scr === 'help') drawHelp(); else if (scr === 'settings') drawSettings(); else drawMain();
+  if (noticeT > 0) txt(notice, cw / 2, ch - 30, 16, '#ff786e', { bold: true, align: 'center' });
+}
+function drawMain() {
+  var pad = Math.max(12, ch * 0.035), yel = '#ffd700', wh = '#f4f6fc', mu = '#96aad2', i;
+  var th = Math.min(ch * 0.32, cw * 0.8 / 2.82), tw = th * 2.82, tt = Art.img.title, tk = Art.img.tank;
+  if (tt && tt.width > 8) ctx.drawImage(tt, (cw - tw) / 2, ch * 0.015, tw, th);
+  var top = ch * 0.015 + th + ch * 0.025, twoCol = cw / ch > 1.3, n = items.length, per = twoCol ? 4 : n, gap = Math.max(8, ch * 0.022);
+  var rh = Math.min(ch * 0.15, (ch - top - pad - (per - 1) * gap) / per), colW = Math.min(twoCol ? cw * 0.4 : cw * 0.9, 560);
+  var x0 = (cw - (twoCol ? colW * 2 + gap * 2 : colW)) / 2;
+  if (tk && tk.width > 8) {   // прикраса — лише там, де є вільне місце ліворуч від кнопок
+    var kh = ch * 0.24, kw = kh * tk.width / tk.height;
+    if (x0 - pad * 0.4 > kw * 0.95) { ctx.globalAlpha = 0.92; ctx.drawImage(tk, pad * 0.4, ch - kh - pad * 0.4, kw, kh); ctx.globalAlpha = 1; }
+  }
+  var fpx = Math.max(15, Math.min(rh * 0.40, 36));
+  for (i = 0; i < n; i++) {
+    var m = items[i], col = twoCol && i >= 4 ? 1 : 0, row = twoCol ? i % 4 : i;
+    var r = R(x0 + col * (colW + gap * 2), top + row * (rh + gap), colW, rh), mid = r.y + rh / 2;
+    itemRects.push(r);
+    var on = navActive && i === sel, pr = i === pressedRow;
+    pill(r, on, pr);
+    txt(m.text, r.x + rh * 0.45, mid, fpx, on ? yel : wh, { bold: true, base: 'middle' });
+    if (m.arrows) {
+      txt('◄', r.x + r.w * 0.50, mid, fpx * 1.1, yel, { bold: true, align: 'center', base: 'middle' });
+      txt(m.val, r.x + r.w * 0.70, mid, fpx * 0.82, mu, { bold: true, align: 'center', base: 'middle' });
+      txt('►', r.x + r.w * 0.90, mid, fpx * 1.1, yel, { bold: true, align: 'center', base: 'middle' });
+    } else if (m.badge) {
+      var bs = rh * 0.62, bx = r.x + r.w - rh * 0.45 - bs;
+      rrect(bx, mid - bs / 2, bs, bs, bs * 0.25); ctx.fillStyle = '#0a1838'; ctx.fill(); ctx.strokeStyle = yel; ctx.lineWidth = 3; ctx.stroke();
+      txt(m.val, bx + bs / 2, mid, fpx * 1.05, yel, { bold: true, align: 'center', base: 'middle' });
     }
   }
-  var hint = sel < items.length ? items[sel].hint : '';
-  if (hint) block(hint, 13 * sm, mu, ox + 430 * sm, oy + 858 * sm, 590 * sm, 'center');
-  if (noticeT > 0) txt(notice, ox + 725 * sm, oy + 842 * sm, 15 * sm, '#ff786e', { bold: true, align: 'center' });
-  rrect(ox + 436 * sm, oy + 916 * sm, 576 * sm, 46 * sm, 9 * sm); ctx.fillStyle = 'rgba(10,24,52,0.92)'; ctx.fill(); ctx.strokeStyle = '#4e80cd'; ctx.lineWidth = 3 * sm; ctx.stroke();
-  var hs = [L.T('hint_sel'), L.T('hint_ok'), L.T('hint_back')], hw = 576 * sm / 3;
-  for (i = 0; i < 3; i++) txt(hs[i], ox + 436 * sm + hw * i + hw / 2, oy + 939 * sm, 15 * sm, mu, { bold: true, align: 'center', base: 'middle' });
+  var sp = Math.max(13, Math.min(ch * 0.036, 26)), label = '♥ ' + L.T('menu_support');
+  ctx.font = '700 ' + sp + 'px ' + FONT;
+  var sw = ctx.measureText(label).width + sp * 2, sh = sp * 2.4;
+  supportRect = R(cw - sw - pad, ch - sh - pad, sw, sh);
+  pill(supportRect, false, pressedRow === -2, '#ff5a8a');
+  txt(label, supportRect.x + sw / 2, supportRect.y + sh / 2, sp, '#ffb4c8', { bold: true, align: 'center', base: 'middle' });
 }
-function drawHelp(ox, oy, sm) {
-  var px = ox + 190 * sm, py = oy + 340 * sm, pw = 1068 * sm, ph = 640 * sm, yel = '#ffd700', tx = '#e2e6f4', mu = '#96aad2';
-  rrect(px, py, pw, ph, 16 * sm); ctx.fillStyle = 'rgba(8,16,38,0.93)'; ctx.fill(); ctx.strokeStyle = '#4e80cd'; ctx.lineWidth = 3 * sm; ctx.stroke();
-  var ax = px + 28 * sm, aw = pw - 56 * sm, y = py + 18 * sm, i, k;
+function drawSettings() {
+  var pad = Math.max(12, ch * 0.035), yel = '#ffd700', wh = '#f4f6fc', mu = '#96aad2', i;
+  var bh = Math.max(44, ch * 0.11), bw = Math.max(130, bh * 2.5);
+  backRect = R(pad, pad, bw, bh); pill(backRect, false, false);
+  txt('‹ ' + L.T('back'), pad + bw / 2, pad + bh / 2, Math.max(15, bh * 0.4), wh, { bold: true, align: 'center', base: 'middle' });
+  txt(L.T('nav_set'), cw / 2, pad + bh / 2, Math.max(18, Math.min(ch * 0.07, 40)), yel, { bold: true, align: 'center', base: 'middle' });
+  var top = pad * 2 + bh + ch * 0.02, twoCol = cw / ch > 1.3, n = items.length, cols = twoCol ? 2 : 1, rows = Math.ceil(n / cols), gap = Math.max(8, ch * 0.02);
+  var rh = Math.min(ch * 0.15, (ch - top - pad - (rows - 1) * gap) / rows), colW = Math.min(twoCol ? cw * 0.44 : cw * 0.92, 620);
+  var x0 = (cw - (cols * colW + (cols - 1) * gap * 2)) / 2, f1 = Math.max(13, Math.min(rh * 0.36, 28)), f2 = Math.max(14, Math.min(rh * 0.40, 30));
+  for (i = 0; i < n; i++) {
+    var m = items[i], col = twoCol && i >= rows ? 1 : 0, row = i - col * rows;
+    var r = R(x0 + col * (colW + gap * 2), top + row * (rh + gap), colW, rh), mid = r.y + rh / 2;
+    itemRects.push(r);
+    var on = navActive && i === sel;
+    pill(r, on, i === pressedRow);
+    var k1 = f1, k2 = f2;   // якщо підпис і значення не вміщаються — зменшуємо шрифт
+    ctx.font = '700 ' + k1 + 'px ' + FONT; var wl = ctx.measureText(m.text).width;
+    ctx.font = '700 ' + k2 + 'px ' + FONT; var wv = ctx.measureText(m.val).width, room = r.w - rh * 0.8 - 12;
+    if (wl + wv > room) { var q = room / (wl + wv); k1 *= q; k2 *= q; }
+    txt(m.text, r.x + rh * 0.4, mid, k1, on ? yel : wh, { bold: true, base: 'middle' });
+    txt(m.val, r.x + r.w - rh * 0.4, mid, k2, yel, { bold: true, align: 'right', base: 'middle' });
+  }
+}
+function drawHelp() {
+  var pad = Math.max(12, ch * 0.035), yel = '#ffd700', wh = '#f4f6fc', tx = '#e2e6f4', mu = '#96aad2', i;
+  var bh = Math.max(44, ch * 0.11), bw = Math.max(130, bh * 2.5), gap = pad * 0.6;
+  backRect = R(pad, pad, bw, bh); pill(backRect, false, false);
+  txt('‹ ' + L.T('back'), pad + bw / 2, pad + bh / 2, Math.max(15, bh * 0.4), wh, { bold: true, align: 'center', base: 'middle' });
+  var tw2 = Math.min(cw * 0.27, 280), tx0 = (cw - (tw2 * 2 + gap)) / 2 + bw * 0.25, labels = [L.T('h1'), L.T('cat_title')];
+  for (i = 0; i < 2; i++) {
+    var tr = R(tx0 + i * (tw2 + gap), pad, tw2, bh); tabRects.push(tr);
+    pill(tr, helpPage === i, false);
+    txt(labels[i], tr.x + tw2 / 2, tr.y + bh / 2, Math.max(14, bh * 0.36), helpPage === i ? yel : wh, { bold: true, align: 'center', base: 'middle' });
+  }
+  var vx = pad, vy = pad * 2 + bh + gap * 0.5, vw = cw - pad * 2, vh = ch - vy - pad, m = pad;
+  rrect(vx, vy, vw, vh, 12); ctx.fillStyle = 'rgba(8,16,38,0.9)'; ctx.fill(); ctx.strokeStyle = '#4e80cd'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.save(); rrect(vx, vy, vw, vh, 12); ctx.clip(); ctx.translate(0, -helpScroll);
+  var fpx = Math.max(14, Math.min(22, ch * 0.046)), y = vy + m, ax = vx + m, aw = vw - m * 2;
   if (helpPage === 0) {
     var ks = ['h1', 'h2', 'h3', 'h4', 'h5'];
     for (i = 0; i < ks.length; i++) {
-      y = block(L.T(ks[i]), 24 * sm, yel, ax, y, aw, 'left', true, true);
-      y = block(L.T(ks[i] + 'd'), 17 * sm, tx, ax, y, aw, 'left');
-      y += 8 * sm;
+      y = block(L.T(ks[i]), fpx * 1.2, yel, ax, y, aw, 'left', true);
+      y = block(L.T(ks[i] + 'd'), fpx, tx, ax, y, aw, 'left');
+      y += fpx * 0.5;
     }
   } else {
-    y = block(L.T('cat_title'), 24 * sm, yel, ax, y, aw, 'left', true, true);
-    var cat = [L.T('cat_pos'), L.T('cat_neu'), L.T('cat_neg')], cc = ['#5adc6e', '#5aaaff', '#ff6e64'], isz = 74 * sm, step2 = 100 * sm;
-    for (var r = 0; r < 3; r++) {
-      txt(cat[r], ax, y, 15 * sm, cc[r], { bold: true }); y += 22 * sm;
-      for (var c = 0; c < 10; c++) {
-        var n = r * 10 + c + 1, s = Art.iconSrc(n), ix = ax + c * step2 + 8 * sm;
-        if (Art.img.icons) ctx.drawImage(Art.img.icons, s[0], s[1], 64, 64, ix, y, isz, isz);
-        if (n - 1 === helpSel) { ctx.strokeStyle = yel; ctx.lineWidth = 3 * sm; ctx.strokeRect(ix - 3 * sm, y - 3 * sm, isz + 6 * sm, isz + 6 * sm); }
-        txt(String(n), ix + isz / 2, y + isz + 1, 13 * sm, mu, { bold: true, align: 'center' });
+    var cols = vw > 760 ? 10 : 5, isz = Math.min((aw / cols) - 8, 88), cat = [L.T('cat_pos'), L.T('cat_neu'), L.T('cat_neg')], cc = ['#5adc6e', '#5aaaff', '#ff6e64'], r, c, n, per = 10 / (cols / 10 >= 1 ? 1 : 1);
+    for (r = 0; r < 3; r++) {
+      y = block(cat[r], fpx * 1.05, cc[r], ax, y, aw, 'left', true);
+      for (c = 0; c < 10; c++) {
+        n = r * 10 + c + 1;
+        var ix = ax + (c % cols) * (aw / cols) + 4, iy = y + Math.floor(c / cols) * (isz + 22), sr = Art.iconSrc(n);
+        if (Art.img.icons) ctx.drawImage(Art.img.icons, sr[0], sr[1], 64, 64, ix, iy, isz, isz);
+        if (n - 1 === helpSel) { ctx.strokeStyle = yel; ctx.lineWidth = 3; ctx.strokeRect(ix - 3, iy - 3, isz + 6, isz + 6); }
+        txt(String(n), ix + isz / 2, iy + isz + 2, Math.max(11, fpx * 0.7), mu, { bold: true, align: 'center' });
+        iconRects[n] = R(ix - 3, iy - 3 - helpScroll, isz + 6, isz + 22);
       }
-      y += isz + 24 * sm;
+      y += Math.ceil(10 / cols) * (isz + 22) + fpx * 0.4;
     }
     var sn = helpSel + 1;
-    y = block(sn + '. ' + L.T('b' + sn), 22 * sm, yel, ax, y, aw, 'left', true);
-    block(L.T('bd' + sn), 17 * sm, tx, ax, y, aw, 'left');
+    y = block(sn + '. ' + L.T('b' + sn), fpx * 1.2, yel, ax, y, aw, 'left', true);
+    y = block(L.T('bd' + sn), fpx, tx, ax, y, aw, 'left');
   }
-  itemRects = [R(px, py, pw, ph)];
-  txt(L.T('help_pages') + '   (' + (helpPage + 1) + '/2)', px + pw / 2, py + ph - 34 * sm, 15 * sm, mu, { align: 'center' });
+  ctx.restore();
+  helpMax = Math.max(0, (y + m) - (vy + vh));
+  if (helpScroll > helpMax) helpScroll = helpMax;
 }
 
 // ------------------------------------------------------------------ малювання: гра
@@ -694,17 +835,17 @@ function drawOverlays(s) {
   function dim(a, x, yy, w, h) { ctx.fillStyle = 'rgba(8,10,22,' + a + ')'; ctx.fillRect(x, yy, w, h); }
   if (paused) {
     dim(0.75, fx0, fy0, fw, fh);
-    y = fy0 + fh / 2 - 110 * s;
+    var bw2 = Math.max(280, 340 * s), bh2 = Math.max(60, 50 * s), gp2 = bh2 * 0.3, f2 = Math.max(18, 24 * s);
+    y = fy0 + fh / 2 - (bh2 * 2 + gp2) / 2 - big * 1.4;
     y = block(L.T('g_pause'), big, tx, ix, y, iw, 'center', true, true);
     var pl = [L.T('g_resume'), L.T('g_tomenu')];
     for (i = 0; i < 2; i++) {
-      var r = R(fx0 + fw / 2 - 170 * s, y + i * 62 * s + 10 * s, 340 * s, 50 * s), on = i === pauseSel;
+      var r = R(fx0 + fw / 2 - bw2 / 2, y + 6 + i * (bh2 + gp2), bw2, bh2), on = i === pauseSel;
       pauseRects[i] = r;
-      rrect(r.x, r.y, r.w, r.h, 10 * s); ctx.fillStyle = on ? 'rgba(34,40,22,0.92)' : 'rgba(14,34,70,0.92)'; ctx.fill();
-      ctx.strokeStyle = on ? gold : '#4e80cd'; ctx.lineWidth = (on ? 4 : 3) * s; ctx.stroke();
-      txt(pl[i], r.x + r.w / 2, r.y + r.h / 2, Math.max(12, 24 * s), on ? gold : tx, { bold: true, align: 'center', base: 'middle' });
+      rrect(r.x, r.y, r.w, r.h, 12); ctx.fillStyle = on ? 'rgba(34,40,22,0.92)' : 'rgba(14,34,70,0.92)'; ctx.fill();
+      ctx.strokeStyle = on ? gold : '#4e80cd'; ctx.lineWidth = on ? 4 : 3; ctx.stroke();
+      txt(pl[i], r.x + r.w / 2, r.y + r.h / 2, f2, on ? gold : tx, { bold: true, align: 'center', base: 'middle' });
     }
-    block(L.T('g_pause_h'), small, mu, ix, y + 150 * s, iw, 'center');
     return;
   }
   var strip, title;
@@ -761,16 +902,24 @@ function drawOverlays(s) {
       break;
   }
 }
-function drawTouchUi() {   // прозорий віртуальний геймпад
-  var r = touchRects(), gl = ['▲', '►', '▼', '◄', L.T('touch_fire'), L.T('touch_mine'), '❚❚'], i, id;
-  for (i = 0; i < 7; i++) {
-    var pr = false;
-    for (id in ptrs) if (contains(r[i], ptrs[id].x, ptrs[id].y)) pr = true;
-    ctx.beginPath(); ctx.arc(r[i].x + r[i].w / 2, r[i].y + r[i].h / 2, r[i].w / 2, 0, 6.2832);
-    ctx.fillStyle = 'rgba(255,255,255,' + (pr ? 0.5 : 0.22) + ')'; ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 2; ctx.stroke();
-    txt(gl[i], r[i].x + r[i].w / 2, r[i].y + r[i].h / 2, Math.max(10, r[i].w * (i === 4 || i === 5 ? 0.22 : 0.45)), 'rgba(255,255,255,0.8)', { bold: true, align: 'center', base: 'middle' });
+function drawTouchUi() {   // прозорий віртуальний геймпад: плаваючий стік зліва, вогонь і міна справа
+  var t = touchLayout(), id, fp = false, mp = false;
+  for (id in ptrs) { if (inC(t.fire, ptrs[id].x, ptrs[id].y, 1.12)) fp = true; if (inC(t.mine, ptrs[id].x, ptrs[id].y, 1.12)) mp = true; }
+  function circ(c, a, label, px) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, 6.2832); ctx.fillStyle = 'rgba(255,255,255,' + a + ')'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3; ctx.stroke();
+    if (label) txt(label, c.x, c.y, px, 'rgba(255,255,255,0.9)', { bold: true, align: 'center', base: 'middle' });
   }
+  circ(t.fire, fp ? 0.5 : 0.2, L.T('touch_fire'), t.fire.r * 0.32);
+  circ(t.mine, mp ? 0.5 : 0.2, L.T('touch_mine'), t.mine.r * 0.36);
+  circ(t.pause, 0.2, '❚❚', t.pause.r * 0.7);
+  var act = stick && ptrs[stick.id], sx = act ? stick.ox : t.stick.x, sy = act ? stick.oy : t.stick.y, Rs = t.stick.r;
+  ctx.beginPath(); ctx.arc(sx, sy, Rs, 0, 6.2832); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 3; ctx.stroke();
+  var gl = ['▲', '►', '▼', '◄'], gx = [0, 1, 0, -1], gy = [-1, 0, 1, 0];
+  for (var i = 0; i < 4; i++) txt(gl[i], sx + gx[i] * Rs * 0.7, sy + gy[i] * Rs * 0.7, Rs * 0.28, 'rgba(255,255,255,0.45)', { align: 'center', base: 'middle' });
+  var tx = sx, ty = sy;
+  if (act) { var dx = ptrs[stick.id].x - stick.ox, dy = ptrs[stick.id].y - stick.oy, d = Math.sqrt(dx * dx + dy * dy); if (d > Rs) { dx *= Rs / d; dy *= Rs / d; } tx = sx + dx; ty = sy + dy; }
+  ctx.beginPath(); ctx.arc(tx, ty, Rs * 0.38, 0, 6.2832); ctx.fillStyle = 'rgba(255,255,255,' + (act ? 0.42 : 0.2) + ')'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 3; ctx.stroke();
 }
 
 // ------------------------------------------------------------------ запуск

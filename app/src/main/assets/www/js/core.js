@@ -119,7 +119,7 @@ var Pads = {
 
 // ------------------------------------------------------------------ графіка
 var Art = {
-  names: { tanks: 'gfx/Tanks.png', ground: 'gfx/Ground.png', bullet: 'gfx/Bullet.png', menu: 'gfx/menu_bg.jpg', icons: 'gfx/bonus_icons.png', logo: 'gfx/panel_logo.png', slogan: 'gfx/panel_slogan.png' },
+  names: { tanks: 'gfx/Tanks.png', ground: 'gfx/Ground.png', bullet: 'gfx/Bullet.png', menu: 'gfx/menu_bg.jpg', icons: 'gfx/bonus_icons.png', logo: 'gfx/panel_logo.png', slogan: 'gfx/panel_slogan.png', wall: 'gfx/wall.png', title: 'gfx/title.png', tank: 'gfx/tank_y.png' },
   img: {}, bulletDir: [],
   load: function (done) {
     var keys = Object.keys(this.names), left = keys.length, self = this;
