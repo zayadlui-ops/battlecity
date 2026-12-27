@@ -9,7 +9,7 @@ var IS_TOUCH = ('ontouchstart' in root) || (root.navigator && navigator.maxTouch
 // ------------------------------------------------------------------ налаштування
 var Settings = {
   lang: 'ua', advanced: true, diff: 1, sound: true, night: false, touchUi: false, fullscreen: false,
-  players: 1, input: [0, 1, 2, 3], maxLevel: 1, best: [0, 0, 0, 0],
+  players: 1, input: [0, 1, 2, 3], maxLevel: 1, maxLevel2: 1, best: [0, 0, 0, 0, 0],
   load: function () {
     var d = null;
     try { d = JSON.parse(root.localStorage.getItem('bcua_settings') || 'null'); } catch (e) { d = null; }
@@ -22,6 +22,8 @@ var Settings = {
       try { var nav = (navigator.language || 'uk').toLowerCase(); this.lang = nav.indexOf('uk') === 0 || nav.indexOf('ru') === 0 ? 'ua' : 'en'; } catch (e2) {}
     }
     this.maxLevel = Math.max(1, Math.min(60, this.maxLevel | 0));
+    this.maxLevel2 = Math.max(1, Math.min(60, this.maxLevel2 | 0));
+    while (this.best.length < 5) this.best.push(0);
     L.ua = this.lang !== 'en';
   },
   save: function () {

@@ -20,7 +20,9 @@ Rnd.prototype.f = function () {
 Rnd.prototype.next = function (a, b) { return b === undefined ? Math.floor(this.f() * a) : a + Math.floor(this.f() * (b - a)); };
 Rnd.prototype.nextDouble = function () { return this.f(); };
 
+var SEQ = 0;
 function Tank() {
+  this.id = ++SEQ;
   this.x = 0; this.y = 0; this.speed = 0; this.heat = 0; this.poisonAcc = 0;
   this.dir = 0; this.team = 0; this.slot = -1; this.kind = 0; this.size = 16;
   this.hp = 0; this.maxHp = 0; this.cd = 0; this.anim = 0; this.shield = 0; this.shieldHits = 0; this.freeze = 0; this.stun = 0; this.spawn = 0; this.hitFlash = 0;
@@ -29,12 +31,13 @@ function Tank() {
   this.mines = 0; this.droneT = 0; this.droneCd = 0; this.radarT = 0; this.compT = 0;
   this.slow = 0; this.armorBreak = 0; this.poison = 0; this.jamT = 0; this.vacT = 0; this.blind = 0; this.detT = 0;
   this.think = 0; this.stuck = 0; this.bossT = 0; this.bossT2 = 0; this.life = 0;
-  this.alive = true; this.moving = false; this.flash = false; this.boosted = false;
+  this.alive = true; this.moving = false; this.flash = false; this.boosted = false; this.iceSlide = 0;
 }
 Tank.prototype.isBoss = function () { return this.kind >= 5 && this.kind <= 10; };
 Tank.prototype.isAlly = function () { return this.kind === 20; };
 
 function Bullet() {
+  this.id = ++SEQ;
   this.x = 0; this.y = 0; this.vx = 0; this.vy = 0; this.expl = 0; this.strip = 16;
   this.w = 4; this.dmg = 0; this.team = 0; this.pierce = 0; this.bounce = 0; this.life = 100000; this.debuff = 0;
   this.steel = false; this.dead = false; this.flame = false; this.enemy = false; this.homing = false; this.fromBoss = false; this.fire = false; this.ap = false;
@@ -44,6 +47,7 @@ function Bullet() {
 function PlayerState() {
   this.lives = 0; this.score = 0; this.respawn = 0; this.wins = 0; this.dev = 0; this.nextLife = 20000; this.toastT = 0; this.toast = '';
   this.t = null; this.bot = false; this.path = null; this.botT = 0; this.botStuck = 0;
+  this.aimT = 0; this.aimDir = 0; this.dodgeT = 0; this.dodgeDir = 0; this.unstickT = 0; this.unstickDir = 0; this.stillT = 0; this.lastX = 0; this.lastY = 0; this.goalT = 0;
   this.hasProg = false; this.pDouble = false; this.pTriple = false; this.pHoming = false;
   this.pStar = 0; this.pArmor = 0; this.pProj = 0; this.pRate = 0; this.pRico = 0; this.pPierce = 0; this.pFire = 0; this.pMines = 0;
 }
@@ -69,7 +73,9 @@ function levelOf(t, n) {
 }
 function fx(x, y, kind, life, r) { return { x: x, y: y, r: r, kind: kind, age: 0, life: life, txt: null }; }
 
-function Sim(mode, level0, adv, diff, np, humans) {
+function Sim(mode, level0, adv, diff, np, humans, variant) {
+  this.variant = variant ? 1 : 0;   // 1 — кампанія «Контрнаступ»
+  this.nightMission = false;
   this.mode = mode; this.adv = adv; this.diff = diff; this.np = np; this.level = level0; this.night = !!Settings.night;
   this.T = new Uint8Array(GW * GH); this.B = new Uint8Array(GW * GH);
   this.dirty = true; this.dirtyCells = [];
@@ -93,8 +99,9 @@ Sim.GW = GW; Sim.GH = GH; Sim.FW = FW; Sim.FH = FH; Sim.BASE_X = BASE_X; Sim.BAS
 
 S.riskMode = function () { return this.adv && this.mode !== 1 && (this.diff === 2 || this.mode === 2 || this.mode === 3); };
 S.mark = function (cx, cy) {
+  if (this.netCells) this.netCells.push(cy * GW + cx);
   if (this.dirty) return;
-  if (this.dirtyCells.length > 600) { this.dirty = true; this.dirtyCells.length = 0; return; }
+  if (this.dirtyCells.length > 600) { this.dirty = true; this.dirtyCells.length = 0; this.netFull = true; return; }
   this.dirtyCells.push(cy * GW + cx);
 };
 
@@ -106,16 +113,19 @@ S.startRound = function () {
   this.miniCd = 2400; this.terrT = 0; this.bonusT = 360; this.freezeCd = 0;
   for (var i = 0; i < 6; i++) this.kills[i] = 0;
   this.sumKills = 0; this.winner = -1; this.overReason = 0;
-  var seed = this.mode === 0 ? 1000 + this.level * 7919 : this.R.next(2147483647);
+  this.nightMission = this.variant === 1 && this.mode === 0 && (this.level % 12 === 4 || this.level % 12 === 8);   // 2 нічні місії на рік війни
+  this.night = !!Settings.night || this.nightMission;
+  var seed = this.mode === 0 ? 1000 + this.level * 7919 + (this.variant ? 555555 : 0) : this.R.next(2147483647);
   this.genMap(new Rnd(seed), this.mode === 0 ? this.level : this.wave * 2, this.mode === 1);
   var rank = this.rank();
   this.bossLevel = this.adv && ((this.mode === 0 && this.level % 12 === 11) || (this.mode === 2 && this.wave % 10 === 0));
   if (this.mode !== 1 && this.mode !== 3) this.buildQueue(rank);
+  if (this.variant === 1 && this.mode === 0) this.prespawn(10);   // контрнаступ: перші дві хвилі вже на карті
   if (this.mode === 1) for (i = 0; i < this.np; i++) this.P[i].lives = 3;
   for (i = 0; i < this.np; i++) { this.P[i].t = null; this.P[i].path = null; this.spawnPlayer(i, false); }
   this.state = 0; this.stateT = 150; this.msg = '';
 };
-S.rank = function () { return this.mode === 0 ? this.level : (this.mode === 2 ? this.wave + ((this.wave / 2) | 0) : Math.min(60, (this.infT / 600) | 0)); };
+S.rank = function () { return this.mode === 0 ? this.level + (this.variant ? 4 : 0) : (this.mode === 2 ? this.wave + ((this.wave / 2) | 0) : Math.min(60, (this.infT / 600) | 0)); };
 S.pickKind = function (rank) {
   var w0 = Math.max(8, 70 - rank), w1 = Math.min(40, 18 + ((rank / 2) | 0)), w2 = Math.min(30, 5 + ((rank / 2) | 0)), w3 = Math.min(40, 2 + rank);
   var w4 = this.adv ? Math.min(30, Math.max(0, ((rank - 8) / 2) | 0) + ((this.pw() / 2) | 0)) : 0;
@@ -194,10 +204,12 @@ S.genMap = function (r, level, arena) {
   this.T.fill(0); this.B.fill(0);
   var g = []; for (var i = 0; i < BW * BH; i++) g.push(0);
   var G = function (x, y) { return g[y * BW + x]; }, Set = function (x, y, v) { g[y * BW + x] = v; };
-  var count = Math.min(90, 46 + level), steelP = 7 + ((level / 6) | 0), waterP = 4 + ((level / 12) | 0);
+  var V = this.variant === 1;
+  var count = V ? Math.min(140, 72 + level) : Math.min(90, 46 + level), steelP = 7 + ((level / 6) | 0) + (V ? 6 : 0), waterP = 4 + ((level / 12) | 0);
   for (i = 0; i < count; i++) {
     var roll = r.next(100);
-    var type = roll < 46 ? 1 : (roll < 46 + steelP ? 2 : (roll < 68 + steelP ? 3 : (roll < 68 + steelP + waterP ? 4 : 5)));
+    var bp = V ? 54 : 46;
+    var type = roll < bp ? 1 : (roll < bp + steelP ? 2 : (roll < bp + 22 + steelP ? 3 : (roll < bp + 22 + steelP + waterP ? 4 : 5)));
     var shape = r.next(5), w, h;
     switch (shape) {
       case 0: w = r.next(3, 8); h = 1; break;
@@ -208,7 +220,7 @@ S.genMap = function (r, level, arena) {
     }
     if (type === 4 || type === 5) { w = Math.min(w, 3); h = Math.min(h, 3); }
     var bx = r.next(0, BW - w + 1), by = r.next(1, BH - 1 - h + 1);
-    var mirror = r.next(100) < 88;
+    var mirror = r.next(100) < (V ? 70 : 88);
     var t = type;
     if (type === 1 && r.next(100) < 18) t = 6;
     for (var yy = by; yy < by + h && yy < BH; yy++)
@@ -231,7 +243,7 @@ S.genMap = function (r, level, arena) {
     this.T[y * GW + 22] = 1; this.B[y * GW + 22] = 15; this.T[y * GW + 25] = 1; this.B[y * GW + 25] = 15;
     this.T[y * GW + 23] = 0; this.B[y * GW + 23] = 0; this.T[y * GW + 24] = 0; this.B[y * GW + 24] = 0;
   }
-  this.dirty = true; this.dirtyCells.length = 0;
+  this.dirty = true; this.dirtyCells.length = 0; this.netFull = true;
 };
 S.expandGrid = function (g) {
   for (var by = 0; by < BH; by++) for (var bx = 0; bx < BW; bx++) {
@@ -288,7 +300,7 @@ S.genMazeMap = function (r, level) {   // Battle: лабіринт
   }
   g[1 * BW + 1] = 0; g[1 * BW + BW - 1] = 0; g[(BH - 1) * BW + 1] = 0; g[(BH - 1) * BW + BW - 1] = 0;
   this.expandGrid(g);
-  this.dirty = true; this.dirtyCells.length = 0;
+  this.dirty = true; this.dirtyCells.length = 0; this.netFull = true;
 };
 S.allReachable = function (g, targets) {
   var seen = []; for (var i = 0; i < BW * BH; i++) seen.push(false);
@@ -449,6 +461,20 @@ S.spawnRandomEnemy = function () {
     return;
   }
 };
+S.prespawn = function (n) {   // контрнаступ: ворожі танки вже стоять на карті у верхній частині
+  var placed = 0;
+  for (var tr = 0; tr < 300 && placed < n && this.queue.length; tr++) {
+    var x = this.R.next(0, GW - 1) * 8, y = this.R.next(0, 19) * 8;
+    if (this.terrainBlocked(x, y, 16, 16)) continue;
+    var ok = true, k, o;
+    for (k = 0; k < this.tanks.length; k++) { o = this.tanks[k]; if (ov(x, y, 16, 16, o.x, o.y, o.size, o.size)) { ok = false; break; } }
+    for (k = 0; ok && k < this.np; k++) { var pp = this.playerSlotPos(k), dx = pp[0] - x, dy = pp[1] - y; if (dx * dx + dy * dy < 90 * 90) ok = false; }
+    if (!ok || ov(x, y, 16, 16, BASE_X - 40, BASE_Y - 40, 96, 96)) continue;
+    var kind = this.queue.shift(), fl = this.flashQ.shift();
+    var e = this.makeEnemy(kind, x, y, fl); e.spawn = 15 + this.R.next(40); e.dir = this.R.next(4);
+    placed++;
+  }
+};
 S.diffSpeed = function () { return this.diff === 0 ? 0.9 : (this.diff === 1 ? 1 : 1.12); };
 S.diffDmg = function () { return this.diff === 0 ? 0.7 : (this.diff === 1 ? 1 : 1.4); };
 S.makeEnemy = function (kind, x, y, flash) {
@@ -535,18 +561,24 @@ S.saveProgress = function () {
 };
 S.completeLevel = function () {
   this.saveProgress();
-  Settings.maxLevel = Math.max(Settings.maxLevel, Math.min(60, this.level + 2));
+  if (this.variant) Settings.maxLevel2 = Math.max(Settings.maxLevel2 || 1, Math.min(60, this.level + 2));
+  else Settings.maxLevel = Math.max(Settings.maxLevel, Math.min(60, this.level + 2));
   Settings.save();
   if (this.level >= 59) { this.state = 4; this.stateT = 0; this.endSession(true); }
   else { this.state = 2; this.stateT = 0; this.endSession(false); }
 };
 S.totalScore = function () { var s = 0; for (var i = 0; i < this.P.length; i++) s += this.P[i].score; return s; };
 S.endSession = function (final) {
-  if (this.totalScore() > Settings.best[this.mode]) { Settings.best[this.mode] = this.totalScore(); Settings.save(); }
+  var bi = this.variant ? 4 : this.mode;
+  if (this.totalScore() > (Settings.best[bi] || 0)) { Settings.best[bi] = this.totalScore(); Settings.save(); }
   if (final) Sfx.play('over');
 };
 
 // ============================================================ гравець
+S.onIce = function (t) {
+  var cx = ((t.x + t.size / 2) / 8) | 0, cy = ((t.y + t.size / 2) / 8) | 0;
+  return cx >= 0 && cy >= 0 && cx < GW && cy < GH && this.T[cy * GW + cx] === 5;
+};
 S.playerControl = function (t, c) {
   if (t.spawn > 0) return;
   if (t.stun > 0) { t.stun--; return; }
@@ -556,7 +588,14 @@ S.playerControl = function (t, c) {
     var sp = t.speed * (t.slow > 0 ? 0.65 : 1) * (this.P[t.slot].bot && this.diff === 0 ? 0.88 : 1);
     t.moving = this.tryMove(t, sp);
     if (t.moving) t.anim++;
-  } else t.moving = false;
+    t.iceSlide = this.onIce(t) ? 16 : 0;   // на льоду: запас ковзання — один ігровий куб
+  } else {
+    t.moving = false;
+    if (t.iceSlide > 0) {   // відпустили керування на льоду — танк ще їде за інерцією
+      var sl = Math.min(t.speed * 0.85, t.iceSlide);
+      if (this.tryMove(t, sl)) { t.iceSlide -= sl; t.moving = true; t.anim++; } else t.iceSlide = 0;
+    }
+  }
   if (c.fire && t.cd <= 0) this.playerFire(t);
   if (c.alt && this.adv) this.placeMine(t);
 };
@@ -587,8 +626,9 @@ S.playerFire = function (t) {
     t.cd = 10; Sfx.play('shoot');
     return;
   }
-  if (t.jam > 0 || this.ownedBullets(t) >= 30) return;
-  var spd = 3.6 * (1 + 0.2 * t.projLv), dmg = 32 * (1 + 0.15 * t.star);
+  var cap = (t.triple ? 3 : (t.double ? 2 : 1)) * (2 + (t.rateLv > 0 ? 1 : 0));   // як в оригіналі: нову чергу можна дати, коли попередня влучила
+  if (t.jam > 0 || this.ownedBullets(t) >= cap) return;
+  var spd = 4.0 * (1 + 0.2 * t.projLv), dmg = 30 * (1 + 0.15 * t.star);
   var fire = t.fireLv > 0 && t.fireCd <= 0;
   t.shotCount++;
   var homing = t.homing && t.shotCount % 5 === 0, main;
@@ -606,7 +646,7 @@ S.playerFire = function (t) {
     t.heat += 9 * t.rateLv;
     if (t.heat >= 100) { t.jam = 60; t.heat = 30; this.addFx(t.x + 8, t.y + 8, 4, 20, 0); }
   }
-  t.cd = (30 * this.cdMul(t)) | 0;
+  t.cd = (20 * this.cdMul(t)) | 0;
   Sfx.play('shoot');
 };
 S.decor = function (b, t, fire, homing) {
@@ -974,7 +1014,7 @@ S.addScore = function (ps, pts) {
   ps.score += pts;
   while (ps.score >= ps.nextLife) { ps.nextLife += 20000; if (ps.lives < 9) { ps.lives++; Sfx.play('life'); } }
 };
-S.addFx = function (x, y, kind, life, r) { var f = fx(x, y, kind, life, r); if (this.fxs.length < 90) this.fxs.push(f); return f; };
+S.addFx = function (x, y, kind, life, r) { var f = fx(x, y, kind, life, r); if (this.fxs.length < 90) this.fxs.push(f); if (this.netFx && this.netFx.length < 60) this.netFx.push(f); return f; };
 S.updateFx = function () { for (var i = this.fxs.length - 1; i >= 0; i--) { var f = this.fxs[i]; if (++f.age >= f.life) this.fxs.splice(i, 1); } };
 
 // ============================================================ бонуси
@@ -1229,64 +1269,101 @@ S.steelBetween = function (x0, y0, x1, y1) {
 S.botCtl = function (ps, t) {
   var c = { dir: -1, fire: false, alt: false, start: false, confirm: false, back: false }, i, o, b;
   if (t.spawn > 0 || t.stun > 0 || this.state !== 1) return c;
-  var skill = this.diff === 0 ? 0.45 : (this.diff === 1 ? 0.75 : 1);
-  var cx = t.x + 8, cy = t.y + 8, foe = null, bd = 1e9;
+  var skill = this.diff === 0 ? 0.55 : (this.diff === 1 ? 0.8 : 1);
+  var cx = t.x + 8, cy = t.y + 8, foe = null, bd = 1e9, pf = null, pbd = 1e9, ef = null, ebd = 1e9;
   for (i = 0; i < this.tanks.length; i++) {
     o = this.tanks[i];
     if (!o.alive || o.spawn > 0 || o.team === t.team) continue;
     var dx = o.x + o.size / 2 - cx, dy = o.y + o.size / 2 - cy, d = dx * dx + dy * dy;
-    if (o.slot >= 0) d *= 0.5;
-    if (d < bd) { bd = d; foe = o; }
+    if (o.slot >= 0) { if (d < pbd) { pbd = d; pf = o; } } else if (d < ebd) { ebd = d; ef = o; }
   }
+  // головна ціль — суперник-гравець; на ворожих ботів відволікаємось, лише коли вони впритул
+  if (pf && !(ef && ebd < 70 * 70)) { foe = pf; bd = pbd; } else if (ef) { foe = ef; bd = ebd; } else { foe = pf; bd = pbd; }
+  // 0) облік руху: чи стоїмо на місці
+  var movedNow = Math.abs(t.x - ps.lastX) + Math.abs(t.y - ps.lastY);
+  ps.lastX = t.x; ps.lastY = t.y;
+  if (movedNow < 0.05) ps.stillT++; else ps.stillT = 0;
+  // 1) обхід перешкоди (танк на дорозі): кілька тиків їдемо вбік, не змінюючи рішення щотіку
+  if (ps.unstickT > 0) {
+    ps.unstickT--; c.dir = ps.unstickDir;
+    if (ps.unstickT === 0) ps.path = null;
+    return c;
+  }
+  // 2) ціль: ворог або бонус (з гістерезисом, щоб бот не метався між цілями)
   var gx = t.x, gy = t.y, haveGoal = false;
   if (foe) { gx = foe.x; gy = foe.y; haveGoal = true; }
   if (this.diff >= 1) {
     var nb = null, nbd = 1e9;
     for (i = 0; i < this.bonuses.length; i++) {
       b = this.bonuses[i];
-      if (this.adv && b.type >= 121) continue;
+      if (this.adv && b.type >= 121) continue;   // дебафи не збирає
       var bx0 = b.x - t.x, by0 = b.y - t.y, dd = bx0 * bx0 + by0 * by0;
       if (dd < nbd) { nbd = dd; nb = b; }
     }
-    if (nb && nbd < 140 * 140) { gx = nb.x; gy = nb.y; haveGoal = true; }
+    var lim = ps.goalT > 0 ? 170 : 120;
+    if (nb && nbd < lim * lim) { gx = nb.x; gy = nb.y; haveGoal = true; ps.goalT = 60; }
   }
+  if (ps.goalT > 0) ps.goalT--;
   if (--ps.botT <= 0 || !ps.path) {
-    ps.botT = this.diff === 2 ? 12 : (this.diff === 1 ? 22 : 38);
+    ps.botT = this.diff === 2 ? 14 : (this.diff === 1 ? 24 : 40);
     ps.path = haveGoal ? this.findPath(t, gx, gy) : null;
   }
+  // 3) рух за шляхом: вузол вважаємо пройденим, коли ми поряд (допуск 3 одиниці)
   var want = -1;
   if (ps.path) while (ps.path.length > 0) {
     var node = ps.path[0], nx = (node % GW) * 8, ny = ((node / GW) | 0) * 8, ddx = nx - t.x, ddy = ny - t.y;
-    if (Math.abs(ddx) <= 1.2 && Math.abs(ddy) <= 1.2) { ps.path.shift(); continue; }
+    if (Math.abs(ddx) <= 3 && Math.abs(ddy) <= 3) { ps.path.shift(); continue; }
     want = Math.abs(ddx) > Math.abs(ddy) ? (ddx > 0 ? 1 : 3) : (ddy > 0 ? 2 : 0);
     break;
   }
+  // 4) вогонь: бачимо ворога на одній лінії — розвертаємось і стріляємо щонайменше 18 тіків (рішення не міняється щотіку)
   var shoot = false;
-  for (i = 0; i < this.tanks.length; i++) {
-    o = this.tanks[i];
-    if (!o.alive || o.spawn > 0 || o.team === t.team) continue;
-    var ox = o.x + o.size / 2, oy = o.y + o.size / 2, ax = ox - cx, ay = oy - cy;
-    if (Math.abs(ax) + Math.abs(ay) > 300) continue;
-    var dirTo = -1;
-    if (Math.abs(ax) < 11 && Math.abs(ay) >= Math.abs(ax)) dirTo = ay > 0 ? 2 : 0;
-    else if (Math.abs(ay) < 11) dirTo = ax > 0 ? 1 : 3;
-    if (dirTo < 0 || this.steelBetween(cx, cy, ox, oy)) continue;
-    if (this.R.nextDouble() < skill + 0.1) { want = dirTo; shoot = true; }
-    break;
+  if (ps.aimT > 0) {
+    ps.aimT--; want = ps.aimDir; shoot = true;
+  } else if ((this.tick + t.slot) % 5 === 0) {
+    for (i = 0; i < this.tanks.length; i++) {
+      o = this.tanks[i];
+      if (!o.alive || o.spawn > 0 || o.team === t.team) continue;
+      var ox = o.x + o.size / 2, oy = o.y + o.size / 2, ax = ox - cx, ay = oy - cy;
+      if (Math.abs(ax) + Math.abs(ay) > 320) continue;
+      var dirTo = -1;
+      if (Math.abs(ax) < 11 && Math.abs(ay) >= Math.abs(ax)) dirTo = ay > 0 ? 2 : 0;
+      else if (Math.abs(ay) < 11) dirTo = ax > 0 ? 1 : 3;
+      if (dirTo < 0 || this.steelBetween(cx, cy, ox, oy)) continue;
+      if (this.R.nextDouble() < skill + 0.15) { ps.aimDir = dirTo; ps.aimT = 16 + this.R.next(14); want = dirTo; shoot = true; }
+      break;
+    }
   }
-  if (this.diff >= 1) {
+  // 5) ухилення від снарядів: напрямок обирається один раз і тримається ~14 тіків
+  if (ps.dodgeT > 0) { ps.dodgeT--; want = ps.dodgeDir; shoot = false; }
+  else if (this.diff >= 1) {
     for (i = 0; i < this.bullets.length; i++) {
       b = this.bullets[i];
       if (b.dead || b.team === t.team) continue;
       var bx = b.x - cx, by = b.y - cy, horiz = Math.abs(b.vx) > Math.abs(b.vy);
-      var coming = horiz ? (Math.abs(by) < 14 && bx * b.vx < 0 && Math.abs(bx) < 80) : (Math.abs(bx) < 14 && by * b.vy < 0 && Math.abs(by) < 80);
+      var coming = horiz ? (Math.abs(by) < 14 && bx * b.vx < 0 && Math.abs(bx) < 90) : (Math.abs(bx) < 14 && by * b.vy < 0 && Math.abs(by) < 90);
       if (!coming || this.R.nextDouble() > skill) continue;
       var opts = horiz ? [0, 2] : [1, 3];
-      for (var k = 0; k < 2; k++) if (!this.blocked(t, t.x + DX[opts[k]] * 6, t.y + DY[opts[k]] * 6)) { want = opts[k]; break; }
+      if (this.R.next(2) === 0) opts.reverse();
+      for (var k = 0; k < 2; k++) if (!this.blocked(t, t.x + DX[opts[k]] * 8, t.y + DY[opts[k]] * 8)) { ps.dodgeDir = opts[k]; ps.dodgeT = 14; want = opts[k]; shoot = false; break; }
       break;
     }
   }
-  if (want >= 0 && !t.moving && want === t.dir) { if (++ps.botStuck > 6) shoot = true; } else ps.botStuck = 0;
+  // 6) шлях закінчився біля ворога — не стоїмо: дивимось на нього й б'ємо впритул
+  if (want < 0 && foe) {
+    var fx = foe.x + foe.size / 2 - cx, fy = foe.y + foe.size / 2 - cy;
+    if (Math.abs(fx) + Math.abs(fy) < 110) { want = Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 1 : 3) : (fy > 0 ? 2 : 0); shoot = true; }
+  }
+  // 7) уперлись: цегла — розстрілюємо; танк/інше — об'їжджаємо
+  if (want >= 0 && ps.stillT > 18) {
+    var ax2 = t.x + DX[want] * 3, ay2 = t.y + DY[want] * 3;
+    if (this.terrainBlocked(ax2, ay2, 16, 16) && !this.hardBlocked(ax2, ay2)) { shoot = true; }
+    else {
+      var dirs = [0, 1, 2, 3].filter(function (q) { return q !== want; });
+      for (var m = dirs.length - 1; m > 0; m--) { var r2 = this.R.next(m + 1), tmp = dirs[m]; dirs[m] = dirs[r2]; dirs[r2] = tmp; }
+      for (m = 0; m < dirs.length; m++) if (!this.blocked(t, t.x + DX[dirs[m]] * 8, t.y + DY[dirs[m]] * 8)) { ps.unstickDir = dirs[m]; ps.unstickT = 18 + this.R.next(14); ps.stillT = 0; ps.path = null; break; }
+    }
+  }
   c.dir = want; c.fire = shoot;
   if (this.adv && t.mines > 0 && foe && this.diff === 2 && bd < 8100 && this.R.next(60) === 0) c.alt = true;
   return c;
@@ -1376,6 +1453,6 @@ S.dropTerrain = function () {
   }
 };
 
-root.Sim = Sim; root.Tank = Tank; root.Rnd = Rnd;
+root.Sim = Sim; root.Tank = Tank; root.Bullet = Bullet; root.Rnd = Rnd;
 if (typeof module !== 'undefined') module.exports = { Sim: Sim, Rnd: Rnd };
 })(typeof window !== 'undefined' ? window : globalThis);

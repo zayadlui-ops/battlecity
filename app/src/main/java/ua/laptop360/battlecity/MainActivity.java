@@ -18,6 +18,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,6 +32,7 @@ import java.util.HashMap;
 public class MainActivity extends Activity {
     private static final String HOST = "bcua.app";
     private WebView web;
+    private NetManager net;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,6 +62,10 @@ public class MainActivity extends Activity {
         boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         WebView.setWebContentsDebuggingEnabled(debuggable);
 
+        net = new NetManager(this, new NetManager.Sink() {
+            @Override
+            public void event(String type, String a, String b) { emit(type, a, b); }
+        });
         web.addJavascriptInterface(new Bridge(), "AndroidApp");
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -89,6 +96,23 @@ public class MainActivity extends Activity {
         web.requestFocus();
     }
 
+    /** Подія мережі з фонового потоку → JavaScript (window.onNet). */
+    private void emit(final String type, final String a, final String b) {
+        final WebView w = web;
+        if (w == null) return;
+        w.post(new Runnable() {
+            public void run() {
+                w.evaluateJavascript("window.onNet&&window.onNet(" + JSONObject.quote(type) + "," + JSONObject.quote(a == null ? "" : a) + "," + JSONObject.quote(b == null ? "" : b) + ")", null);
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NetManager.REQ_PERM && net != null) net.onPermissionResult(grantResults);
+    }
+
     private static String mime(String p) {
         String l = p.toLowerCase();
         if (l.endsWith(".html")) return "text/html";
@@ -109,6 +133,31 @@ public class MainActivity extends Activity {
             return um != null && um.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION
                     || getPackageManager().hasSystemFeature("android.software.leanback");
         }
+
+        // ---------------- гра вдвох (Wi-Fi / Bluetooth)
+        @JavascriptInterface
+        public boolean netSupported() { return true; }
+
+        @JavascriptInterface
+        public String netName() {
+            String m = Build.MODEL == null ? "Android" : Build.MODEL;
+            return m.length() > 24 ? m.substring(0, 24) : m;
+        }
+
+        @JavascriptInterface
+        public void netHost(final String transport, final String name) { runOnUiThread(new Runnable() { public void run() { net.host(transport, name); } }); }
+
+        @JavascriptInterface
+        public void netScan(final String transport) { runOnUiThread(new Runnable() { public void run() { net.scan(transport); } }); }
+
+        @JavascriptInterface
+        public void netConnect(final String transport, final String id) { net.connect(transport, id); }
+
+        @JavascriptInterface
+        public void netSend(String line) { net.send(line); }
+
+        @JavascriptInterface
+        public void netClose() { net.close(); }
 
         @JavascriptInterface
         public void exit() {
@@ -159,6 +208,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (net != null) net.destroy();
         web.destroy();
         super.onDestroy();
     }

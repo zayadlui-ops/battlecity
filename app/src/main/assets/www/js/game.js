@@ -18,6 +18,24 @@ var A = root.BC.Android;
     bd11: ['+3 міни (до 5). Кнопка міни — менша кругла кнопка праворуч (X/Square на геймпаді).', '+3 mines (max 5). The mine button is the smaller round button on the right (X/Square on a gamepad).'],
     s_full_d: ['Гра на весь екран.', 'Plays full screen.'],
     s_touch_d: ['Прозорий віртуальний геймпад для сенсорних екранів і планшетів.', 'A translucent virtual gamepad for touch screens and tablets.'],
+    net_item: ['Гра вдвох (Wi-Fi / Bluetooth)', 'Two players (Wi-Fi / Bluetooth)'],
+    net_title: ['Гра вдвох', 'Two players'],
+    net_mode: ['Режим', 'Mode'],
+    net_host_wifi: ['Створити гру · Wi-Fi', 'Host a game · Wi-Fi'],
+    net_host_bt: ['Створити гру · Bluetooth', 'Host a game · Bluetooth'],
+    net_find_wifi: ['Знайти гру · Wi-Fi', 'Find a game · Wi-Fi'],
+    net_find_bt: ['Знайти гру · Bluetooth', 'Find a game · Bluetooth'],
+    net_waiting: ['Очікуємо другого гравця…', 'Waiting for the second player…'],
+    net_scanning: ['Пошук ігор поруч…', 'Searching for nearby games…'],
+    net_connecting: ['Підключення…', 'Connecting…'],
+    net_cancel: ['Скасувати', 'Cancel'],
+    net_lost: ['Зв\'язок із гравцем втрачено', 'Connection to the other player was lost'],
+    net_hint: ['На обох пристроях має бути встановлена гра. Один створює гру, інший шукає її. Wi-Fi: обидва в одній мережі або один у точці доступу іншого. Bluetooth: пристрої поруч.', 'Both devices need the game installed. One hosts, the other searches. Wi-Fi: same network, or one connects to the other\'s hotspot. Bluetooth: devices nearby.'],
+    m0b: ['Контрнаступ', 'Counter-offensive'],
+    night_mission: ['Нічна місія: обмежена видимість, радар працює', 'Night mission: limited visibility, radar on'],
+    h6: ['Лід і контрнаступ', 'Ice and the counter-offensive'],
+    h6d: ['Лід: танк не зупиняється одразу, а ковзає ще на один ігровий куб. Контрнаступ — окрема кампанія з 60 рівнів: більше стін, жовто-зелена зелень, частина ворогів уже на карті на старті, а на кількох рівнях — ніч (темрява, але радар працює).',
+          'Ice: the tank does not stop at once but slides one more game cube. The Counter-offensive is a separate 60-level campaign: more walls, yellow-and-green foliage, some enemies already on the map at the start, and a few night levels (darkness, but the radar works).'],
     hist_none: ['Історичну довідку для цього періоду буде додано після перевірки джерел.', 'The historical note for this period will be added after the sources are verified.']
   };
   for (var k in o) root.LOC_DATA[k] = o[k];
@@ -39,13 +57,13 @@ var mini = mk(GW * 3, GH * 3), mix = mini.getContext('2d'), dark = mk(8, 8);
 lgx.imageSmoothingEnabled = grx.imageSmoothingEnabled = cax.imageSmoothingEnabled = mix.imageSmoothingEnabled = false;
 
 // ------------------------------------------------------------------ стан
-var scr = 'menu', sim = null, paused = false, pauseSel = 0, sel = 0, selLevel = 1, helpPage = 0, helpSel = 0;
+var scr = 'menu', sim = null, paused = false, pauseSel = 0, sel = 0, selLevel = 1, selLevel2 = 1, helpPage = 0, helpSel = 0;
 var items = [], itemRects = [], pauseRects = [{}, {}], notice = '', noticeT = 0;
 var humans = 1, tick = 0, showStats = true, fpsFrames = 0, fpsShown = 0, fpsLast = 0, confirmEdge = false, lastKeyMs = 0;
 var keys = {}, kStamp = {}, stamp = 0, ptrs = {};
 var padPrev = [], waterCells = [], isWater = new Uint8Array(GW * GH);
 var cs = 1, cox = 0, coy = 0;          // масштаб і зсув ігрового кадру (css-пікселі)
-var ctls = [];
+var ctls = [], netMode = 0, lastPausedSnap = 0;
 
 // ------------------------------------------------------------------ допоміжне
 function rrect(x, y, w, h, r) {
@@ -86,12 +104,14 @@ function devName(d) { return L.T('dev' + d); }
 
 // ------------------------------------------------------------------ меню (адаптивне, для дотику)
 var navActive = false, pressedRow = -1, helpScroll = 0, helpMax = 0;
-var backRect = null, supportRect = null, tabRects = [], iconRects = {};
+var backRect = null, supportRect = null, exitRect = null, tabRects = [], iconRects = {};
 function mkItem(text, val, hint, act, spin) { return { text: text, val: val, hint: hint, act: act, spin: spin, arrows: false }; }
 function buildItems() {
   var l = [], c;
   if (scr === 'menu') {
     c = mkItem(L.T('m0'), L.T('level') + ' ' + selLevel, '', function () { startGame(0); }, function (d) { selLevel = Math.max(1, Math.min(Settings.maxLevel, selLevel + d)); buildItems(); });
+    c.arrows = true; l.push(c);
+    c = mkItem(L.T('m0b'), L.T('level') + ' ' + selLevel2, '', function () { startGame(0, 1); }, function (d) { selLevel2 = Math.max(1, Math.min(Settings.maxLevel2 || 1, selLevel2 + d)); buildItems(); });
     c.arrows = true; l.push(c);
     l.push(mkItem(L.T('m1s'), '', '', function () { startGame(1); }, null));
     l.push(mkItem(L.T('m2'), '', '', function () { startGame(2); }, null));
@@ -100,8 +120,26 @@ function buildItems() {
       Settings.players = d > 0 ? (Settings.players % 4) + 1 : ((Settings.players + 2) % 4) + 1; Settings.save(); buildItems();
     });
     c.badge = true; l.push(c);
+    if (Net.available) l.push(mkItem(L.T('net_item'), '', '', function () { scr = 'net'; sel = 0; buildItems(); }, null));
     l.push(mkItem(L.T('nav_set'), '', '', function () { scr = 'settings'; sel = 0; buildItems(); }, null));
-    l.push(mkItem(L.T('t_exit'), '', '', function () { exitApp(); }, null));
+  } else if (scr === 'net') {
+    var names = [L.T('m0'), L.T('m0b'), L.T('m1s'), L.T('m2'), L.T('m3')], i;
+    if (Net.state === 'idle') {
+      l.push(mkItem(L.T('net_mode'), names[netMode], '', null, function (d) { netMode = (netMode + d + 5) % 5; buildItems(); }));
+      l.push(mkItem(L.T('net_host_wifi'), '', '', function () { netHost('wifi'); }, null));
+      l.push(mkItem(L.T('net_host_bt'), '', '', function () { netHost('bt'); }, null));
+      l.push(mkItem(L.T('net_find_wifi'), '', '', function () { Net.scan('wifi'); }, null));
+      l.push(mkItem(L.T('net_find_bt'), '', '', function () { Net.scan('bt'); }, null));
+    } else if (Net.state === 'hosting') {
+      l.push(mkItem(L.T('net_waiting'), Net.transport === 'bt' ? 'Bluetooth' : 'Wi-Fi', '', null, null));
+      l.push(mkItem(L.T('net_cancel'), '', '', function () { Net.cancel(); buildItems(); }, null));
+    } else if (Net.state === 'scanning' || Net.state === 'connecting') {
+      l.push(mkItem(Net.state === 'connecting' ? L.T('net_connecting') : L.T('net_scanning'), Net.transport === 'bt' ? 'Bluetooth' : 'Wi-Fi', '', null, null));
+      for (i = 0; i < Net.peers.length && i < 6; i++) (function (pr) {
+        l.push(mkItem(pr.name || pr.id, pr.transport === 'bt' ? 'Bluetooth' : 'Wi-Fi', '', function () { Net.connect(pr); }, null));
+      })(Net.peers[i]);
+      l.push(mkItem(L.T('net_cancel'), '', '', function () { Net.cancel(); buildItems(); }, null));
+    }
   } else if (scr === 'settings') {
     l.push(mkItem(L.T('set_lang'), L.T('lang_name'), '', null, function () { L.set(!L.ua); Settings.save(); }));
     l.push(mkItem(L.T('set_mode'), Settings.advanced ? L.T('mode_adv') : L.T('mode_classic'), '', null, function () { Settings.advanced = !Settings.advanced; Settings.save(); buildItems(); }));
@@ -140,28 +178,72 @@ function menuActivate() {
   if (m.act) { Sfx.play('bonus'); m.act(); } else if (m.spin) { m.spin(1); Sfx.play('steel'); }
 }
 function menuBack() {
+  if (scr === 'net') { Net.cancel(); scr = 'menu'; sel = 0; buildItems(); return; }
   if (scr === 'help') { scr = 'settings'; sel = 0; buildItems(); }
   else if (scr === 'settings') { scr = 'menu'; sel = 0; buildItems(); }
   else exitApp();
 }
 
 // ------------------------------------------------------------------ старт / вихід з гри
-function startGame(mode) {
+function startGame(mode, variant) {
   var np = mode === 1 ? Math.max(2, Settings.players) : Settings.players;
   humans = Math.min(np, Settings.players);
   ctls = []; for (var i = 0; i < np; i++) ctls.push(newCtl());
   keys = {}; ptrs = {};
-  sim = new Sim(mode, mode === 0 ? selLevel - 1 : 0, Settings.advanced, Settings.diff, np, humans);
+  sim = new Sim(mode, mode === 0 ? (variant ? selLevel2 : selLevel) - 1 : 0, Settings.advanced, Settings.diff, np, humans, variant ? 1 : 0);
   scr = 'game'; paused = false; waterCells = []; isWater.fill(0); acc = 0; lastT = performance.now();
   Sfx.resume();
 }
-function leaveGame() { sim = null; scr = 'menu'; paused = false; sel = 0; ptrs = {}; keys = {}; buildItems(); }
+function netHost(transport) {
+  var variant = netMode === 1 ? 1 : 0, mode = netMode === 0 || netMode === 1 ? 0 : (netMode === 2 ? 1 : (netMode === 3 ? 2 : 3));
+  Net.hostGame(transport, { mode: mode, variant: variant });
+}
+function startNetHost() {   // другий гравець підключився: хост створює гру на двох і шле клієнтові старт
+  var cfg = Net.cfg;
+  humans = 2; ctls = [newCtl(), newCtl()]; keys = {}; ptrs = {};
+  sim = new Sim(cfg.mode, cfg.mode === 0 ? (cfg.variant ? selLevel2 : selLevel) - 1 : 0, Settings.advanced, Settings.diff, 2, 2, cfg.variant);
+  Net.prepareHostSim(sim);
+  Net.send(Net.startMessage(sim));
+  scr = 'game'; paused = false; waterCells = []; isWater.fill(0); acc = 0; lastT = performance.now(); Sfx.resume();
+}
+function startNetClient(m) {
+  humans = 1; ctls = []; keys = {}; ptrs = {};
+  Net.client = new ClientSim(m); sim = Net.client;
+  scr = 'game'; paused = false; waterCells = []; isWater.fill(0); Sfx.resume();
+}
+function hostCommand(c) {
+  if (!sim || Net.role !== 'host') return;
+  if (c === 'confirm') confirmEdge = true;
+  else if (c === 'pause' && (sim.state === 1 || sim.state === 0) && !paused) setPaused(true);
+  else if (c === 'resume' && paused) setPaused(false);
+}
+function netLost() {
+  if (Net.role === 'host' && sim && scr === 'game') {   // хост продовжує: у Battle другим стає бот
+    if (sim.mode === 1) sim.P[1].bot = true;
+    sim.P[0].toast = L.T('net_lost') + '\n'; sim.P[0].toastT = 240;
+    Net.role = null; Net.state = 'idle'; Net.client = null;
+    try { if (A && A.netClose) A.netClose(); } catch (e) {}
+    return;
+  }
+  var wasGame = scr === 'game';
+  if (wasGame) leaveGame(); else { scr = 'net'; }
+  Net.cancel(true); Net.status = L.T('net_lost'); scr = 'net'; sel = 0; buildItems();
+}
+Net.onChange = function () { if (scr === 'net') buildItems(); };
+Net.onHostConnected = startNetHost; Net.onClientStart = startNetClient; Net.onCommand = hostCommand; Net.onLost = netLost;
+function leaveGame() {
+  if (Net.role) { if (Net.state === 'connected') Net.send({ t: 'bye' }); Net.cancel(); }
+  sim = null; scr = 'menu'; paused = false; sel = 0; ptrs = {}; keys = {}; buildItems(); }
 function setPaused(p) {
   paused = p;
   if (p) { pauseSel = 0; for (var i = 0; i < 6; i++) padPrev[i] = { dir: -1, confirm: true, sb: true }; Sfx.play('pause'); }
   acc = 0; lastT = performance.now();
+  if (Net.role === 'host' && sim) Net.sendSnapshot(sim, paused);
 }
-function pauseActivate() { if (pauseSel === 0) setPaused(false); else leaveGame(); }
+function pauseActivate() {
+  if (Net.role === 'client') { if (pauseSel === 0) Net.command('resume'); else leaveGame(); return; }
+  if (pauseSel === 0) setPaused(false); else leaveGame();
+}
 function pauseMove(d) { pauseSel = (pauseSel + d + 2) % 2; Sfx.play('brick'); }
 
 // ------------------------------------------------------------------ введення: клавіатура
@@ -193,6 +275,11 @@ root.addEventListener('keydown', function (e) {
     return;
   }
   if (!fresh) return;
+  if (netClientActive()) {
+    if (k === 'Escape' || k === 'KeyP') Net.command(paused ? 'resume' : 'pause');
+    else if (k === 'Enter' || k === 'NumpadEnter' || k === 'Space') confirmEdge = true;
+    return;
+  }
   if (paused) {
     if (k === 'ArrowUp' || k === 'KeyW') pauseMove(-1);
     else if (k === 'ArrowDown' || k === 'KeyS') pauseMove(1);
@@ -207,10 +294,11 @@ root.addEventListener('keydown', function (e) {
   else if (k === 'Enter' || k === 'NumpadEnter' || k === 'Space') confirmEdge = true;
 });
 root.addEventListener('keyup', function (e) { keys[e.code] = false; });
-root.addEventListener('blur', function () { keys = {}; ptrs = {}; if (scr === 'game' && sim && sim.state === 1 && !paused) setPaused(true); });
-document.addEventListener('visibilitychange', function () { if (document.hidden && scr === 'game' && sim && sim.state === 1 && !paused) setPaused(true); });
+root.addEventListener('blur', function () { keys = {}; ptrs = {}; if (scr === 'game' && sim && Net.role !== 'client' && sim.state === 1 && !paused) setPaused(true); });
+document.addEventListener('visibilitychange', function () { if (document.hidden && scr === 'game' && sim && Net.role !== 'client' && sim.state === 1 && !paused) setPaused(true); });
 // кнопка «Назад» у Android / пульті Android TV (викликається з Java)
 root.onNativeBack = function () {
+  if (netClientActive()) { Net.command(paused ? 'resume' : 'pause'); return; }
   if (scr === 'game') {
     if (paused) setPaused(false);
     else if (sim && (sim.state === 1 || sim.state === 0)) setPaused(true);
@@ -276,7 +364,7 @@ function tapGame(x, y) {
   if (!sim) return;
   if (paused) { for (var i = 0; i < 2; i++) if (contains(pauseRects[i], x, y)) { pauseSel = i; pauseActivate(); return; } return; }
   if (sim.state === 2 || sim.state === 3 || sim.state === 4 || sim.state === 6) { confirmEdge = true; return; }
-  if (Settings.touchUi && sim.state === 1 && inC(touchLayout().pause, x, y, 1.25)) setPaused(true);
+  if (Settings.touchUi && sim.state === 1 && inC(touchLayout().pause, x, y, 1.25)) { if (Net.role === 'client') Net.command('pause'); else setPaused(true); }
 }
 function rowAt(x, y) { for (var i = 0; i < itemRects.length; i++) if (contains(itemRects[i], x, y)) return i; return -1; }
 function tapMenu(x, y) {
@@ -288,6 +376,7 @@ function tapMenu(x, y) {
     return;
   }
   if (supportRect && contains(supportRect, x, y)) { Sfx.play('bonus'); openUrl('https://linktr.ee/Laptop360'); return; }
+  if (exitRect && contains(exitRect, x, y)) { Sfx.play('steel'); exitApp(); return; }
   i = rowAt(x, y);
   if (i < 0 || i >= items.length) return;
   sel = i;
@@ -343,6 +432,10 @@ function step() {
   Pads.poll();
   for (i = 0; i < ctls.length; i++) {
     if (sim.P[i].bot) { ctls[i] = newCtl(); continue; }
+    if (Net.role === 'host' && i === 1) {   // другий гравець — по мережі
+      ctls[1] = Net.connected() ? { dir: Net.remote.dir, fire: Net.remote.fire, alt: Net.remote.alt, start: false, confirm: false, back: false } : newCtl();
+      continue;
+    }
     var c = newCtl();
     if (i === 0) c = mergeCtl(c, readKb(0));                          // клавіатура (для браузера/ТВ-пульта)
     if (i === 1 || (i === 0 && humans === 1)) c = mergeCtl(c, readKb(1));
@@ -361,14 +454,37 @@ function step() {
     else if ((sim.state === 3 || sim.state === 4 || sim.state === 6) && sim.stateT > 40) { leaveGame(); return; }
   }
   sim.update(ctls);
+  if (Net.role === 'host') Net.snapshotDue(sim, false);
 }
 function padTaken(pad) { for (var i = 0; i < sim.np; i++) if (sim.P[i].dev === 2 + pad) return true; return false; }
 
+function netClientActive() { return scr === 'game' && Net.role === 'client' && sim && sim === Net.client; }
+var cPrev = { conf: false, start: false };
+function clientFrame(now, dt) {   // клієнт нічого не рахує: шле керування й показує знімки хоста
+  tick = Math.floor(now / 16.667);
+  Pads.poll();
+  var c = newCtl(), p;
+  c = mergeCtl(c, readKb(0)); c = mergeCtl(c, readKb(1));
+  for (p = 0; p < Pads.count(); p++) c = mergeCtl(c, Pads.read(p));
+  if (Settings.touchUi) c = mergeCtl(c, touchCtl());
+  if (sim.paused !== paused) { paused = sim.paused; if (paused) pauseSel = 0; }
+  if (!paused) Net.clientSend(c, now);
+  var conf = confirmEdge || (c.confirm && !cPrev.conf); cPrev.conf = c.confirm; confirmEdge = false;
+  if (conf && (sim.state === 2 || sim.state === 3 || sim.state === 4 || sim.state === 6)) Net.command('confirm');
+  if (c.start && !cPrev.start && sim.state === 1 && !paused) Net.command('pause');
+  cPrev.start = c.start;
+  sim.smooth(now, dt * 60);
+  if (Net.lastSnapAt > 0 && now - Net.lastSnapAt > 6000) netLost();   // знімки перестали надходити
+}
 function frame(now) {
   var dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
   if (noticeT > 0) noticeT--;
-  if (scr !== 'game') { tick++; Pads.poll(); padNav(now); }
-  else if (paused) { tick++; Pads.poll(); padNav(now); }
+  if (netClientActive()) clientFrame(now, dt);
+  else if (scr !== 'game') { tick++; Pads.poll(); padNav(now); }
+  else if (paused) {
+    tick++; Pads.poll(); padNav(now);
+    if (Net.role === 'host' && sim && now - lastPausedSnap > 500) { lastPausedSnap = now; Net.sendSnapshot(sim, true); }   // клієнт бачить паузу хоста
+  }
   else if (sim) {
     acc += dt; var n = 0;
     while (acc >= 1 / 60 && n < 4 && sim && scr === 'game' && !paused) { step(); acc -= 1 / 60; n++; }
@@ -423,9 +539,9 @@ function pill(r, on, pressed, accent) {
 function drawMenuScreen() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.drawImage(menuBackground(), 0, 0, cw, ch);
-  itemRects = []; supportRect = null; backRect = null; tabRects = []; iconRects = {};
+  itemRects = []; supportRect = null; exitRect = null; backRect = null; tabRects = []; iconRects = {};
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  if (scr === 'help') drawHelp(); else if (scr === 'settings') drawSettings(); else drawMain();
+  if (scr === 'help') drawHelp(); else if (scr === 'settings') drawSettings(L.T('nav_set')); else if (scr === 'net') drawSettings(L.T('net_title')); else drawMain();
   if (noticeT > 0) txt(notice, cw / 2, ch - 30, 16, '#ff786e', { bold: true, align: 'center' });
 }
 function drawMain() {
@@ -460,16 +576,20 @@ function drawMain() {
   var sp = Math.max(13, Math.min(ch * 0.036, 26)), label = '♥ ' + L.T('menu_support');
   ctx.font = '700 ' + sp + 'px ' + FONT;
   var sw = ctx.measureText(label).width + sp * 2, sh = sp * 2.4;
-  supportRect = R(cw - sw - pad, ch - sh - pad, sw, sh);
+  supportRect = R(cw - sw - pad, pad, sw, sh);   // підтримка — у правому верхньому куті
   pill(supportRect, false, pressedRow === -2, '#ff5a8a');
   txt(label, supportRect.x + sw / 2, supportRect.y + sh / 2, sp, '#ffb4c8', { bold: true, align: 'center', base: 'middle' });
+  var xl = '✕ ' + L.T('t_exit'), ew = ctx.measureText(xl).width + sp * 2;
+  exitRect = R(cw - ew - pad, ch - sh - pad, ew, sh);   // вихід — у правому нижньому куті
+  pill(exitRect, false, pressedRow === -3, '#d14b4b');
+  txt(xl, exitRect.x + ew / 2, exitRect.y + sh / 2, sp, '#ffb0b0', { bold: true, align: 'center', base: 'middle' });
 }
-function drawSettings() {
+function drawSettings(title) {
   var pad = Math.max(12, ch * 0.035), yel = '#ffd700', wh = '#f4f6fc', mu = '#96aad2', i;
   var bh = Math.max(44, ch * 0.11), bw = Math.max(130, bh * 2.5);
   backRect = R(pad, pad, bw, bh); pill(backRect, false, false);
   txt('‹ ' + L.T('back'), pad + bw / 2, pad + bh / 2, Math.max(15, bh * 0.4), wh, { bold: true, align: 'center', base: 'middle' });
-  txt(L.T('nav_set'), cw / 2, pad + bh / 2, Math.max(18, Math.min(ch * 0.07, 40)), yel, { bold: true, align: 'center', base: 'middle' });
+  txt(title, cw / 2, pad + bh / 2, Math.max(18, Math.min(ch * 0.07, 40)), yel, { bold: true, align: 'center', base: 'middle' });
   var top = pad * 2 + bh + ch * 0.02, twoCol = cw / ch > 1.3, n = items.length, cols = twoCol ? 2 : 1, rows = Math.ceil(n / cols), gap = Math.max(8, ch * 0.02);
   var rh = Math.min(ch * 0.15, (ch - top - pad - (rows - 1) * gap) / rows), colW = Math.min(twoCol ? cw * 0.44 : cw * 0.92, 620);
   var x0 = (cw - (cols * colW + (cols - 1) * gap * 2)) / 2, f1 = Math.max(13, Math.min(rh * 0.36, 28)), f2 = Math.max(14, Math.min(rh * 0.40, 30));
@@ -485,6 +605,11 @@ function drawSettings() {
     if (wl + wv > room) { var q = room / (wl + wv); k1 *= q; k2 *= q; }
     txt(m.text, r.x + rh * 0.4, mid, k1, on ? yel : wh, { bold: true, base: 'middle' });
     txt(m.val, r.x + r.w - rh * 0.4, mid, k2, yel, { bold: true, align: 'right', base: 'middle' });
+  }
+  if (scr === 'net') {
+    var fy = Math.max(11, Math.min(ch * 0.034, 18)), ty = top + rows * (rh + gap) - gap + fy * 0.8;
+    if (Net.status) ty = block(Net.status, fy * 1.05, '#ff9c8c', x0, ty, cols * colW + (cols - 1) * gap * 2, 'left', true);
+    if (Net.state === 'idle') block(L.T('net_hint'), fy, mu, x0, ty, cols * colW + (cols - 1) * gap * 2, 'left');
   }
 }
 function drawHelp() {
@@ -503,7 +628,7 @@ function drawHelp() {
   ctx.save(); rrect(vx, vy, vw, vh, 12); ctx.clip(); ctx.translate(0, -helpScroll);
   var fpx = Math.max(14, Math.min(22, ch * 0.046)), y = vy + m, ax = vx + m, aw = vw - m * 2;
   if (helpPage === 0) {
-    var ks = ['h1', 'h2', 'h3', 'h4', 'h5'];
+    var ks = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
     for (i = 0; i < ks.length; i++) {
       y = block(L.T(ks[i]), fpx * 1.2, yel, ax, y, aw, 'left', true);
       y = block(L.T(ks[i] + 'd'), fpx, tx, ax, y, aw, 'left');
@@ -534,6 +659,14 @@ function drawHelp() {
 
 // ------------------------------------------------------------------ малювання: гра
 function spr(c, s, x, y, w, h) { var im = Art.img.tanks; if (im) c.drawImage(im, s[0], s[1], s[2], s[3], x, y, w, h); }
+var forestY = null;
+function forestYellow() {   // жовтий варіант листя: той самий спрайт, пофарбований у осінній відтінок
+  if (forestY) return forestY;
+  forestY = mk(16, 16); var x = forestY.getContext('2d');
+  x.imageSmoothingEnabled = false; x.drawImage(Art.img.ground, 16, 32, 16, 16, 0, 0, 16, 16);
+  x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(236,200,30,0.62)'; x.fillRect(0, 0, 16, 16);
+  return forestY;
+}
 function paintCell(cx, cy, clear) {
   var t = sim.T[cy * GW + cx], x = cx * 16, y = cy * 16, g = Art.img.ground, q;
   if (clear) {
@@ -551,7 +684,11 @@ function paintCell(cx, cy, clear) {
   } else if (t === 2) { grx.drawImage(g, 0, 16, 16, 16, x, y, 16, 16); mc = '#aab0ba'; }
   else if (t === 4) { if (!isWater[wi]) { isWater[wi] = 1; waterCells.push([cx, cy]); } mc = '#285ae6'; }
   else if (t === 5) { grx.drawImage(g, 16, 48, 16, 16, x, y, 16, 16); mc = '#b4dcf0'; }
-  else if (t === 3) { cax.drawImage(g, 16, 32, 16, 16, x, y, 16, 16); mc = '#289632'; }
+  else if (t === 3) {
+    var yel = sim.variant && (((cx >> 1) + (cy >> 1)) % 2 === 0);   // контрнаступ: плями жовтої й зеленої зелені
+    if (yel) cax.drawImage(forestYellow(), 0, 0, 16, 16, x, y, 16, 16); else cax.drawImage(g, 16, 32, 16, 16, x, y, 16, 16);
+    mc = yel ? '#c8b428' : '#289632';
+  }
   if (mc) { mix.fillStyle = mc; mix.fillRect(cx * 3, cy * 3, 3, 3); }
 }
 function rebuildLayers() {
@@ -743,7 +880,10 @@ function drawPanels(s) {
   txt(L.T('panel_level'), Sx(18), Sy(y), px, mu); y += 20;
   var lv = sim.mode === 0 ? (Math.floor(sim.level / 12) + 1) + '-' + (sim.level % 12 + 1) : (sim.mode === 2 ? L.F('g_wave', sim.wave) : (sim.mode === 1 ? L.F('g_round', sim.round) : '∞'));
   txt(lv, Sx(18), Sy(y), Math.max(12, 26 * s), tx, { bold: true }); y += 40;
-  if (sim.mode === 0) { txt(L.period(sim.level), Sx(18), Sy(y - 8), Math.max(9, 12 * s), mu); y += 18; }
+  if (sim.mode === 0) {
+    if (sim.variant) { txt(L.T('m0b'), Sx(18), Sy(y - 8), Math.max(9, 12 * s), gold, { bold: true }); y += 14; }
+    txt(L.period(sim.level), Sx(18), Sy(y - 8), Math.max(9, 12 * s), mu); y += 18;
+  }
   if (sim.mode !== 1) {
     txt(L.T('panel_lives'), Sx(18), Sy(y), px, mu); y += 20;
     ctx.imageSmoothingEnabled = false;
@@ -856,6 +996,7 @@ function drawOverlays(s) {
       title = sim.mode === 0 ? L.F('g_level', sim.level + 1) : (sim.mode === 2 ? L.F('g_wave', sim.wave) : (sim.mode === 1 ? L.F('g_round', sim.round) : L.T('g_endless')));
       y = block(title, big, gold, ix, y, iw, 'center', true, true);
       if (sim.mode === 0) y = block(L.period(sim.level), mid, tx, ix, y, iw, 'center', true);
+      if (sim.nightMission) y = block('🌙 ' + L.T('night_mission'), small, '#9cb4ff', ix, y, iw, 'center');
       if (sim.bossLevel) block(L.T('g_boss') + ' · ' + L.T('boss' + (sim.mode === 0 ? 5 + Math.floor(sim.level / 12) : 5 + ((Math.floor(sim.wave / 10) - 1) % 5))), small, '#ff786e', ix, y, iw, 'center');
       break;
     case 5:
@@ -931,6 +1072,6 @@ root.BCGame = {
     root.requestAnimationFrame(frame);
   },
   _state: function () { return { scr: scr, sim: sim, paused: paused, items: items, sel: sel }; },
-  _go: function (name, arg) { if (name === 'start') { startGame(arg); } if (name === 'pause') setPaused(true); if (name === 'screen') { scr = arg; sel = 0; buildItems(); } }
+  _go: function (name, arg) { if (name === 'nethost') { netMode = arg.mode || 0; netHost(arg.t || 'wifi'); return; } if (name === 'netscan') { Net.scan(arg || 'wifi'); return; } if (name === 'netconnect') { Net.connect(Net.peers[arg || 0]); return; } if (name === 'startv') { selLevel2 = arg; startGame(0, 1); return; } if (name === 'start') { startGame(arg); } if (name === 'pause') setPaused(true); if (name === 'screen') { scr = arg; sel = 0; buildItems(); } }
 };
 })(window);
