@@ -1,0 +1,17 @@
+Оновлення v3. Замініть у GitHub-репозиторії ці файли (шляхи ті самі):
+
+  app/src/main/assets/www/index.html            (замінити)
+  app/src/main/assets/www/js/game.js            (замінити)
+  app/src/main/assets/www/js/core.js            (замінити)
+  app/src/main/assets/www/js/sim.js             (замінити)
+  app/src/main/assets/www/js/net.js             (НОВИЙ файл)
+  app/src/main/java/ua/laptop360/battlecity/MainActivity.java   (замінити)
+  app/src/main/java/ua/laptop360/battlecity/NetManager.java     (НОВИЙ файл)
+  app/src/main/AndroidManifest.xml              (замінити: додано дозволи Bluetooth і мережі)
+  README_ANDROID.md                              (необов'язково)
+
+Як: відкрийте файл у репозиторії -> олівець (Edit) -> виділіть усе, вставте новий текст -> Commit.
+Нові файли: Add file -> Create new file або Upload files у потрібній папці.
+Після коміту Actions збере APK сам. Встановіть новий APK ПОВЕРХ старого (дані й налаштування збережуться).
+
+Важливо для гри вдвох: новий APK має бути встановлений на ОБОХ пристроях.
