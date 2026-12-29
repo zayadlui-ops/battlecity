@@ -11,6 +11,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Apply update.zip (overlay)
+        run: |
+          if [ -f update.zip ]; then unzip -o update.zip; echo "update.zip applied"; else echo "no update.zip"; fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
